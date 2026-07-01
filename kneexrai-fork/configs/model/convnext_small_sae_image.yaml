@@ -1,0 +1,12 @@
+name: "convnext_small_sae_image"
+architecture: "image_only"
+backbone: "convnext_small"
+pretrained: true
+in_channels: 1
+num_classes: 5
+hidden_dim: 256
+dropout: 0.3
+gradient_checkpointing: true
+freeze_epochs: 10
+unfreeze_lr: 1.0e-5
+loss_type: "soft_label"

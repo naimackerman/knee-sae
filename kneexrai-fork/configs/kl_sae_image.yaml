@@ -1,0 +1,49 @@
+defaults:
+  - data: kl224_jsn_crop
+  - preprocessing: default
+  - training: default
+  - model: convnext_tiny_sae_image
+  - _self_
+
+seed: 42
+project_name: "xrai-oa"
+project_root: "${oc.env:PROJECT_ROOT,${hydra:runtime.cwd}}"
+data_root: "${oc.env:DATA_ROOT,${project_root}/KneeXrayData}"
+output_dir: "${project_root}/outputs/kl_sae_image"
+checkpoint_dir: "${project_root}/checkpoints"
+annotation_dir: "${project_root}/annotations"
+checkpoint_subdir: "kl_sae_image"
+checkpoint_path: null
+checkpoint_monitor: "val_qwk"
+checkpoint_mode: "max"
+device: "auto"
+dry_run: false
+
+training:
+  max_epochs: 120
+  learning_rate: 3.0e-4
+  weight_decay: 5.0e-5
+  optimizer: "adamw"
+  scheduler: "cosine"
+  scheduler_params:
+    T_max: ${training.max_epochs}
+    eta_min: 1.0e-6
+  accumulate_grad_batches: 4
+  gradient_clip_val: 1.0
+  precision: "32-true"
+  kl_early_stopping:
+    monitor: "val_qwk"
+    patience: 20
+    mode: "max"
+  layer_wise_lr:
+    enabled: true
+    backbone_ratio: 0.1
+
+wandb:
+  enabled: true
+  project: "xrai-oa"
+  entity: null
+  mode: "online"
+  id: '${oc.env:WANDB_RUN_ID,""}'
+  resume: '${oc.env:WANDB_RESUME,""}'
+  WANDB_API_KEY: '${oc.env:WANDB_API_KEY,""}'

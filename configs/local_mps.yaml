@@ -1,0 +1,68 @@
+# Local/default Knee-SAE run config.
+#
+# This defaults to the bundled Knee-xRAI fork at ./kneexrai-fork, using the
+# retrained image-only ConvNeXt-Tiny Path B checkpoint and JSN-cropped KL data.
+#
+# Configure these paths with environment variables instead of editing the file:
+#   export KNEE_SAE_PATELLA_ROOT=/path/to/kneexrai-fork
+#   export KNEE_SAE_CHECKPOINT=/path/to/kneexrai-fork/checkpoints/kl_sae_image/image-epoch=042-val_qwk=0.8339.ckpt
+#   export KNEE_SAE_DATA_ROOT=/path/to/kneexrai-fork/KneeXrayData/ClsKLData/kneeKL224_jsn_crop
+#   export KNEE_SAE_OUTPUT_DIR=/path/to/knee-sae/outputs
+
+seed: 42
+device: auto
+
+patella_root: ${oc.env:KNEE_SAE_PATELLA_ROOT,"./kneexrai-fork"}
+checkpoint_path: ${oc.env:KNEE_SAE_CHECKPOINT,"./kneexrai-fork/checkpoints/kl_sae_image/image-epoch=042-val_qwk=0.8339.ckpt"}
+data_root: ${oc.env:KNEE_SAE_DATA_ROOT,"./kneexrai-fork/KneeXrayData/ClsKLData/kneeKL224_jsn_crop"}
+feature_dir: null
+output_dir: ${oc.env:KNEE_SAE_OUTPUT_DIR,"./outputs"}
+
+hooks:
+  stage3:
+    stage: 3
+    block: -1
+  stage4:
+    stage: 4
+    block: -1
+
+extraction:
+  split: train
+  hooks: [stage3, stage4]
+  batch_size: 4
+  num_workers: 0
+  storage_dtype: float16
+  compression: gzip
+  use_train_transforms: false
+  max_images: null
+  log_every_n_batches: 25
+
+sae:
+  hook_name: stage3
+  activation_path: null
+  expansion_factor: 8
+  latent_dim: null
+  top_k: 64
+  l1_coefficient: 0.0
+  learning_rate: 3.0e-4
+  weight_decay: 0.0
+  batch_size: 2048
+  grad_accum_steps: 8
+  cache_activations: none
+  max_steps: 10000
+  max_tokens: 250000
+  num_workers: 0
+  normalize_decoder: true
+  gradient_clip_norm: 1.0
+  amp: false
+  matmul_precision: high
+  log_every_steps: 10
+  save_every_steps: 250
+
+loss_recovery:
+  batch_size: 4
+  num_workers: 0
+
+exemplars:
+  activation_path: null
+  chunk_size: 2048
