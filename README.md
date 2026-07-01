@@ -177,12 +177,14 @@ Use `--include-large` only when activation HDF5 files and SAE checkpoints can be
 
 The implemented pipeline covers activation extraction, SAE training, loss/QWK recovery, exemplar export, full-image/patch contact-sheet rendering, annotation CSV creation, optional draft-label experiments, and selected-latent SAE ablation. It does not package controlled imaging data, upstream Path B checkpoints, a clinician adjudication UI, longitudinal analysis, or SAE-NO experiments.
 
-[tests-badge]: https://github.com/OWNER/REPO/actions/workflows/tests.yml/badge.svg
-[tests-link]: https://github.com/OWNER/REPO/actions/workflows/tests.yml
+[tests-badge]: https://github.com/naimackerman/knee-sae/actions/workflows/tests.yml/badge.svg
+[tests-link]: https://github.com/naimackerman/knee-sae/actions/workflows/tests.yml
 [paper-badge]: https://img.shields.io/badge/paper-TBD-lightgrey
 [paper-link]: PAPER_URL
 [doi-badge]: https://img.shields.io/badge/DOI-TBD-lightgrey
 [doi-link]: DOI_URL
 [python-badge]: https://img.shields.io/badge/python-3.10%2B-blue
 [reproducibility-badge]: https://img.shields.io/badge/reproducibility-documented-success
-[license-badge]: https://img.shields.io/badge/license-TBD-lightgrey
+[license-badge]: https://img.shields.io/badge/license-MIT-green
+
+<!-- Replace PAPER_URL and DOI_URL after publishing the paper and archive. -->
