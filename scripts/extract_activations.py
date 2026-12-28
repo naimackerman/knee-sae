@@ -28,6 +28,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--output", default=None, help="Output HDF5 path.")
     parser.add_argument("--max-images", type=int, default=None, help="Optional smoke-test cap.")
     parser.add_argument("--hooks", nargs="*", default=None, help="Hook names to extract, e.g. stage3 stage4.")
+    parser.add_argument("--eval-clip-limit", type=float, default=None,
+                        help="Fixed CLAHE clip limit for evaluation images (default: 2.0, the midpoint of the training range).")
     parser.add_argument("overrides", nargs="*", help="OmegaConf dotlist overrides, e.g. device=cuda.")
     args = parser.parse_args()
     if args.hooks:
@@ -66,6 +68,7 @@ def main() -> None:
         data_root=data_root,
         split=split,
         use_train_transforms=bool(cfg.extraction.get("use_train_transforms", False)),
+        eval_clip_limit=args.eval_clip_limit,
     )
     if max_images not in (None, "null"):
         dataset = Subset(dataset, range(min(int(max_images), len(dataset))))

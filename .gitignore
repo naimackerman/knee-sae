@@ -1,37 +1,26 @@
-# Python/runtime caches
+# Python
 __pycache__/
 *.py[cod]
-*$py.class
 .pytest_cache/
-.mypy_cache/
-.ruff_cache/
-
-# Virtual environments and local installs
-.venv/
-venv/
-env/
 *.egg-info/
 build/
 dist/
+.venv/
+venv/
 
-# OS/editor files
+# OS and editors
 .DS_Store
-Thumbs.db
 .idea/
 .vscode/
 
-# Generated experiment outputs
-outputs/
-
-# Local environment overrides
+# Secrets
 .env
 .env.*
-!.env.example
 
-# Docs
-Bridging OA Grading_ Feature Discovery.md
-Knee-SAE_Research_Paper_Outline.md
-# Local datasets and model weights
+# Data, weights and generated files (never commit)
+outputs/
 kneexrai-fork/KneeXrayData/
 kneexrai-fork/checkpoints/
 *.ckpt
+*.pt
+*.h5

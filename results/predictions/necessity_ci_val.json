@@ -1,0 +1,16 @@
+{
+  "n_images": 826,
+  "bootstrap_samples": 5000,
+  "ci_level": 0.95,
+  "seed": 20260630,
+  "sae_recon_qwk": 0.8304606907157045,
+  "ablated_qwk": 0.776590217471981,
+  "qwk_delta": -0.053870473243723516,
+  "qwk_ci_low": -0.07310656124029627,
+  "qwk_ci_high": -0.03605620030115395,
+  "qwk_p_ge_zero": 0.0,
+  "accuracy_delta": -0.10290556900726389,
+  "accuracy_ci_low": -0.13559322033898313,
+  "accuracy_ci_high": -0.06779661016949157,
+  "accuracy_p_ge_zero": 0.0
+}

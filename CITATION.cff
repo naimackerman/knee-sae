@@ -1,0 +1,39 @@
+cff-version: 1.2.0
+title: "Knee-SAE: causal validation of sparse autoencoder features for knee osteoarthritis grading"
+message: "If you use this software or its results, please cite the paper."
+type: software
+authors:
+  - family-names: Khatim
+    given-names: Nur Ahmad
+    affiliation: Nara Institute of Science and Technology
+    orcid: "https://orcid.org/0009-0008-6939-8121"
+  - family-names: Irfan
+    given-names: Ahmad Azmul A.
+    affiliation: UIN Syarif Hidayatullah Jakarta
+    orcid: "https://orcid.org/0009-0005-3653-5917"
+  - family-names: Arief
+    given-names: Mansur M.
+    affiliation: King Fahd University of Petroleum and Minerals
+    orcid: "https://orcid.org/0000-0002-4636-3451"
+repository-code: "https://github.com/naimackerman/knee-sae"
+license: MIT
+version: 1.0.0
+keywords:
+  - mechanistic interpretability
+  - sparse autoencoders
+  - knee osteoarthritis
+  - medical imaging
+  - reproducibility
+preferred-citation:
+  type: conference-paper
+  title: "Causal Validation of Clinician-Annotated Sparse Autoencoder Features for Knee Osteoarthritis Grading Depends on Feature Matching Across Retraining"
+  authors:
+    - family-names: Khatim
+      given-names: Nur Ahmad
+    - family-names: Irfan
+      given-names: Ahmad Azmul A.
+    - family-names: Arief
+      given-names: Mansur M.
+  collection-title: BioBIS 2027
+  year: 2027
+  status: in-press

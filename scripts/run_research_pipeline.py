@@ -7,11 +7,7 @@ Implemented stages:
 3. Per-hook SAE training.
 4. Per-hook downstream loss/QWK recovery on validation/test splits.
 5. Per-hook top-activating exemplar JSONL export for clinician review.
-6. Optional contact-sheet rendering, annotation-table creation, and MedGemma draft-label experiments.
-
-This runner intentionally reports research stages that are not implemented yet
-instead of pretending the full Knee-SAE research agenda is complete.
-MedGemma draft labeling is available as a separate optional post-processing script.
+6. Optional contact-sheet rendering, and annotation-table creation.
 """
 
 from __future__ import annotations
@@ -39,27 +35,6 @@ from knee_sae.hooks import resolve_hook_modules, specs_from_config
 from knee_sae.patella_bridge import build_image_dataset, load_hybrid_model, model_uses_external_features
 
 
-IMPLEMENTED_RESEARCH_STAGES = [
-    "Path B checkpoint-compatible preprocessing bridge to the Knee-xRAI fork",
-    "Frozen ConvNeXt Stage 3 and Stage 4 final-block hook extraction",
-    "HDF5-backed activation storage for local memory efficiency",
-    "L1 Sparse Autoencoder training objective: MSE(x, x_hat) + lambda * mean(abs(f(x)))",
-    "Gradient accumulation and MPS/CUDA/CPU device selection",
-    "Downstream loss/QWK recovery by replacing a live hook activation with SAE reconstruction",
-    "Top-activating SAE feature exemplar metadata export for clinician review",
-    "Full-image and patch-crop contact-sheet rendering with ranked annotation CSV creation",
-    "Separate MedGemma contact-sheet draft labeling script",
-    "Selected SAE latent ablation/keep-only causal screening script",
-]
-
-MISSING_RESEARCH_STAGES = [
-    "Formal clinician adjudication interface for feature labels",
-    "CaFE/effective-receptive-field causal patch attribution",
-    "Expert-in-the-loop annotation UI and adjudication workflow",
-    "Longitudinal progression, pain/function, or treatment-response correlation analysis",
-    "SAE-NO or resolution-robust neural-operator SAE experiments",
-]
-
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
@@ -76,8 +51,6 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--no-exemplars", action="store_true", help="Skip exemplar export.")
     parser.add_argument("--contact-sheets", action=argparse.BooleanOptionalAction, default=None, help="Render contact sheets after exemplar export.")
     parser.add_argument("--annotation-table", action=argparse.BooleanOptionalAction, default=None, help="Create ranked annotation CSVs after contact sheets.")
-    parser.add_argument("--medgemma-labels", action=argparse.BooleanOptionalAction, default=None, help="Run MedGemma draft labeling after annotation CSV creation.")
-    parser.add_argument("--medgemma-max-rows", type=int, default=None, help="Override medgemma.max_rows for draft labeling.")
     parser.add_argument("--smoke", action="store_true", help="Use tiny max-images/max-steps settings for CI/local checks.")
     parser.add_argument("--max-images", type=int, default=None, help="Optional extraction/evaluation image cap.")
     parser.add_argument("--sae-max-steps", type=int, default=None, help="Override sae.max_steps.")
@@ -195,8 +168,6 @@ def preflight(cfg, args: argparse.Namespace, run_dir: Path) -> dict[str, Any]:
 
     report: dict[str, Any] = {
         "run_dir": run_dir,
-        "implemented_research_stages": IMPLEMENTED_RESEARCH_STAGES,
-        "missing_research_stages": MISSING_RESEARCH_STAGES,
         "python_imports": check_python_imports(),
         "paths": {
             "patella_root": patella_root,
@@ -472,10 +443,6 @@ def run_pipeline(cfg, args: argparse.Namespace, run_dir: Path, preflight_report:
 
             contact_sheets_enabled = section_enabled(cfg, "contact_sheets", args.contact_sheets)
             annotation_enabled = section_enabled(cfg, "annotation_table", args.annotation_table)
-            medgemma_enabled = section_enabled(cfg, "medgemma", args.medgemma_labels)
-            if medgemma_enabled:
-                annotation_enabled = True
-                contact_sheets_enabled = True
             if annotation_enabled:
                 contact_sheets_enabled = True
 
@@ -529,47 +496,11 @@ def run_pipeline(cfg, args: argparse.Namespace, run_dir: Path, preflight_report:
                     print(f"Skipping annotation table for {hook}; found {annotation_csv}")
                     stage_records.append({"stage": "create_annotation_table", "hook": hook, "status": "skipped", "output": annotation_csv})
 
-            if medgemma_enabled:
-                medgemma_output = contact_dir / "feature_annotations_ranked_medgemma_draft.csv"
-                medgemma_needed = args.force or not args.skip_existing or not medgemma_output.exists()
-                if medgemma_needed:
-                    command = [
-                        sys.executable,
-                        str(REPO_ROOT / "scripts" / "draft_medgemma_labels.py"),
-                        "--input-csv",
-                        str(annotation_csv),
-                        "--output-csv",
-                        str(medgemma_output),
-                        "--model",
-                        str(cfg_value(cfg, "medgemma", "model", "google/medgemma-4b-it")),
-                        "--backend",
-                        str(cfg_value(cfg, "medgemma", "backend", "direct")),
-                        "--device",
-                        str(cfg_value(cfg, "medgemma", "device", "cuda")),
-                        "--torch-dtype",
-                        str(cfg_value(cfg, "medgemma", "torch_dtype", "bfloat16")),
-                    ]
-                    max_rows_value = args.medgemma_max_rows if args.medgemma_max_rows is not None else cfg_value(cfg, "medgemma", "max_rows")
-                    append_optional(command, "--max-rows", max_rows_value)
-                    append_optional(command, "--start-rank", cfg_value(cfg, "medgemma", "start_rank"))
-                    append_optional(command, "--max-new-tokens", cfg_value(cfg, "medgemma", "max_new_tokens"))
-                    append_optional(command, "--min-new-tokens", cfg_value(cfg, "medgemma", "min_new_tokens"))
-                    append_optional(command, "--temperature", cfg_value(cfg, "medgemma", "temperature"))
-                    if bool(cfg_value(cfg, "medgemma", "fill_review_columns", True)):
-                        command.append("--fill-review-columns")
-                    run_command(command, dry_run)
-                    stage_records.append({"stage": "draft_medgemma_labels", "hook": hook, "status": "planned" if dry_run else "ran", "output": medgemma_output})
-                else:
-                    print(f"Skipping MedGemma labels for {hook}; found {medgemma_output}")
-                    stage_records.append({"stage": "draft_medgemma_labels", "hook": hook, "status": "skipped", "output": medgemma_output})
-
     summary = {
         "run_dir": run_dir,
         "status": "planned" if dry_run else "completed",
         "smoke": args.smoke,
         "stages": stage_records,
-        "implemented_research_stages": IMPLEMENTED_RESEARCH_STAGES,
-        "missing_research_stages": MISSING_RESEARCH_STAGES,
     }
     summary_path = run_dir / "pipeline_summary.json"
     summary_path.write_text(json.dumps(json_safe(summary), indent=2) + "\n", encoding="utf-8")
@@ -587,12 +518,6 @@ def main() -> None:
     if args.preflight_only:
         return
     run_pipeline(cfg, args, run_dir, preflight_report)
-
-    print("\nResearch implementation status:")
-    print("- Runnable through SAE training, loss recovery, exemplars, contact sheets, and annotation tables.")
-    print("- MedGemma draft labeling is available as a separate post-processing script.")
-    print("- Feature-level SAE latent ablation is available as a separate causal screening script.")
-    print("- Not fully implemented for a clinician adjudication UI, CaFE/ERF patch attribution, or expert/HITL workflow automation.")
 
 
 if __name__ == "__main__":

@@ -121,7 +121,6 @@ def main() -> None:
         raise ValueError("Could not resolve output path.")
     ensure_dir(output_path.parent)
 
-    prompt_template = str((REPO_ROOT / "templates" / "medgemma_feature_naming_prompt.md").resolve())
     with h5py.File(activation_path, "r") as file, output_path.open("w", encoding="utf-8") as out:
         group = file[hook_name]
         image_ids = file["image_ids"]
@@ -158,7 +157,6 @@ def main() -> None:
                     {
                         "feature_id": int(feature_id),
                         "hook_name": hook_name,
-                        "prompt_template": prompt_template,
                         "examples": examples,
                     }
                 )

@@ -5,8 +5,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import random
 import sys
 from pathlib import Path
+
+# Must be set before any CUDA/cuBLAS init for deterministic matmuls.
+os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
 
 import numpy as np
 import torch
@@ -115,6 +120,16 @@ def main() -> None:
     args = parse_args()
     cfg = load_config(args.config, args.overrides)
     device = resolve_device(str(cfg.device))
+
+    # ---- lock determinism so fidelity QWK matches the causal-test baseline
+    random.seed(0)
+    np.random.seed(0)
+    torch.manual_seed(0)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(0)
+    torch.use_deterministic_algorithms(True, warn_only=True)
+    torch.backends.cudnn.benchmark = False
+    torch.backends.cudnn.deterministic = True
 
     patella_root = expand_path(cfg.patella_root)
     checkpoint_path = expand_path(cfg.checkpoint_path)

@@ -1,0 +1,11 @@
+{
+  "grid": 7,
+  "n_live_with_exemplars": 5493,
+  "n_clinician_js": 102,
+  "auroc": 0.7501573064766622,
+  "central_weight_js_mean": 0.9820105571716289,
+  "central_weight_nonjs_mean": 0.8166765188575233,
+  "auto_top102_overlap": 22,
+  "expected_random_overlap": 1.8940469688694703,
+  "enrichment": 11.615340253748558
+}

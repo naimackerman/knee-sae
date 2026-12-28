@@ -85,16 +85,3 @@ contact_sheets:
 annotation_table:
   enabled: true
   top_n: null
-
-medgemma:
-  enabled: false
-  model: google/medgemma-4b-it
-  backend: direct
-  device: cuda
-  torch_dtype: bfloat16
-  max_rows: 20
-  start_rank: 1
-  max_new_tokens: 192
-  min_new_tokens: 32
-  temperature: 0.0
-  fill_review_columns: true

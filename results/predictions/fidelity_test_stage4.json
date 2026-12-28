@@ -1,0 +1,20 @@
+{
+ "checkpoint": "kneexrai-fork/checkpoints/kl_sae_image/image-epoch=042-val_qwk=0.8339.ckpt",
+ "sae_checkpoint": "outputs/research_runs/cuda_stage4_cached_new/sae_runs/stage4_x8/best.pt",
+ "hook_name": "stage4",
+ "split": "test",
+ "full": {
+  "loss": 1.0365843176841736,
+  "qwk": 0.8510775447373484,
+  "accuracy": 0.6823671497584541,
+  "n": 1656
+ },
+ "sae_reconstruction": {
+  "loss": 1.0443503856658936,
+  "qwk": 0.8493409872307496,
+  "accuracy": 0.6799516908212561,
+  "n": 1656
+ },
+ "loss_recovery_ratio": 0.9925637333137305,
+ "qwk_delta": -0.0017365575065988459
+}

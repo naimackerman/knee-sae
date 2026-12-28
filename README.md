@@ -1,190 +1,127 @@
 # Knee-SAE
 
-[![Tests][tests-badge]][tests-link]
-[![Paper][paper-badge]][paper-link]
-[![DOI][doi-badge]][doi-link]
-![Python][python-badge]
-![Reproducibility][reproducibility-badge]
-![License][license-badge]
+[![Tests](https://github.com/naimackerman/knee-sae/actions/workflows/tests.yml/badge.svg)](https://github.com/naimackerman/knee-sae/actions/workflows/tests.yml)
+![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)
+![License: MIT](https://img.shields.io/badge/license-MIT-green)
 
-Knee-SAE is a research toolkit for sparse-autoencoder interpretability of Knee-xRAI Path B ConvNeXt models for knee osteoarthritis grading. It extracts ConvNeXt hook activations, trains sparse autoencoders, evaluates downstream loss/QWK recovery, exports top-activating exemplars, renders contact sheets, and prepares clinician-review annotation tables.
+Code and results for
 
-For the full reproducibility workflow, see [docs/REPRODUCIBILITY.md](docs/REPRODUCIBILITY.md). For module and script documentation, see [docs/CODE_REFERENCE.md](docs/CODE_REFERENCE.md).
+> N. A. Khatim, A. A. Irfan, and M. M. Arief, "Causal Validation of
+> Clinician-Annotated Sparse Autoencoder Features for Knee Osteoarthritis
+> Grading Depends on Feature Matching Across Retraining," BioBIS 2027.
+> *(Paper link to be added on publication.)*
 
-## Install
+A sparse autoencoder (SAE) splits the internal activations of a neural network
+into sparse units called latents. An orthopedic surgeon labeled 102 latents of a
+ConvNeXt-Tiny Kellgren–Lawrence (KL) grader as the *tibiofemoral joint-space
+contour*. This repository tests whether the grader uses those latents, and
+whether that finding survives when the SAE is retrained with another seed.
 
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install --upgrade pip
-python -m pip install -e ".[dev]"
-```
+"Causal" here refers only to interventions inside the trained model, not to
+disease mechanisms.
 
-Optional draft-label tooling requires extra model dependencies:
+## Quick start
 
-```bash
-python -m pip install -e ".[medgemma]"
-```
-
-Final feature labels should come from clinician review, not from MedGemma or another automated labeler.
-
-## Configure Paths
-
-The full pipeline depends on upstream data and checkpoints that are not stored in this repository. Configure them with environment variables:
+No GPU, model weights or patient data are needed.
 
 ```bash
-export KNEE_SAE_PATELLA_ROOT=/path/to/kneexrai-fork
-export KNEE_SAE_CHECKPOINT=/path/to/kneexrai-fork/checkpoints/kl_sae_image/image-epoch=042-val_qwk=0.8339.ckpt
-export KNEE_SAE_DATA_ROOT=/path/to/kneexrai-fork/KneeXrayData/ClsKLData/kneeKL224_jsn_crop
-export KNEE_SAE_OUTPUT_DIR=/path/to/knee-sae/outputs
+git clone https://github.com/naimackerman/knee-sae.git
+cd knee-sae
+python3 -m venv .venv && source .venv/bin/activate
+pip install -e ".[dev]"
+
+make verify   # check every reported number against the stored results (about 1 min)
+make demo     # train, match and ablate two small SAEs on synthetic data (about 10 s)
+make test     # unit tests
 ```
 
-The bundled `kneexrai-fork` image-only profile does not use handcrafted feature vectors. Only set `KNEE_SAE_FEATURE_DIR` if you intentionally run an external legacy hybrid checkpoint that requires aggregated features:
+`make verify` ends with `0 mismatches`.
 
-```bash
-export KNEE_SAE_FEATURE_DIR=/path/to/legacy/features/aggregated
+## Main results
+
+Test set of 1,656 knees. ΔQWK is the change in quadratic weighted kappa when
+latents are set to zero, so more negative means a larger effect.
+
+| Dictionary | Clinician family, matched by decoder cosine | Clinician family, matched by activation correlation (r ≥ 0.7)* | Label-free attribution set |
+|---|---|---|---|
+| Original (seed 0) | −0.0560 (no matching needed) | −0.058 (no matching needed) | −0.0307 |
+| Seed 1 | +0.0041 | −0.053 | −0.0237 |
+| Seed 2 | −0.0037 | −0.054 | −0.0168 |
+| Seed 3 | −0.0008 | −0.052 | −0.0493 |
+
+\* Exploratory. This rule was chosen after the first results were known. Effects
+in this column are measured with the SAE reconstruction error restored, on one
+shared set of cached activations.
+
+- Random latent sets matched in size and activation energy change QWK by −0.0004 ± 0.0024.
+- Ablation changes 447 predictions, each by one grade: 354 KL0→KL1, 50 KL1→KL2, 35 KL3→KL2 and 8 KL2→KL1.
+- Decoder cosine similarity alone cannot show that a feature family is lost.
+
+## Reproducing each result
+
+| Result | Command | Output | Needs | Time |
+|---|---|---|---|---|
+| All reported numbers | `make verify` | terminal | nothing | 1 min, CPU |
+| Transition matrix and other single-dictionary figures | `make figures` | `outputs/figures/` | nothing | 10 s, CPU |
+| Necessity, controls, sufficiency, fidelity | `make reproduce` | `results/predictions/` | A, B, C | GPU |
+| Error-restored effects, attribution effects and overlap (table above) | `python scripts/run_mechanism_checks.py --n-control-seed 10` | `results/mechanism_checks/` | A, B, C | 20 min, M4 |
+| Selection of the attribution sets | `make attribution` | `results/attribution/` | A, B, C | 2 min per seed, M4 |
+| Retrained SAEs, cosine matching | `make seeds` | `outputs/seed_replication/` | A, B, C, D | 1 h per seed, M4 |
+| Supervised probe | `make probe` | `outputs/probe_baseline/` | A, B, C, D | 5 min, M4 |
+| Matching rules (exploratory) | `make matching` | `results/matching_seed*.json` | A, B, D | 5 min per seed, M4 |
+| KL1/KL2 and KL2/KL3 boundaries (exploratory) | `make boundaries` | `results/grade_boundaries.json` | A, B, D | 5 min, M4 |
+
+A = grader checkpoint, B = SAE checkpoints, C = cropped radiographs, D = cached
+activations. See [docs/DATA.md](docs/DATA.md) for how to obtain or rebuild them.
+"M4" is an Apple M4 with the MPS backend.
+
+**Expected variation.** Repeated evaluations differ by up to ±0.003 QWK within a
+run and ±0.008 between runs. Treat |ΔQWK| below about 0.01 as noise. The causes
+are described in [docs/REPRODUCIBILITY.md](docs/REPRODUCIBILITY.md).
+
+## Repository layout
+
+```text
+src/knee_sae/     library: SAE, hooks, interventions, matching rules, metrics
+scripts/          one script per pipeline stage, experiment or check
+configs/          saved run configurations (local MPS, CUDA, small test run)
+results/          stored result files behind every reported number
+docs/             data access, reproducibility, annotation guide
+tests/            unit tests, also run by GitHub Actions
+kneexrai-fork/    the grader's model and data-loading code (from Knee-xRAI)
 ```
 
-## Hook Points
+## Limitations and known issues
 
-- `stage3`: `image_encoder.stages.2.blocks[-1]`
-- `stage4`: `image_encoder.stages.3.blocks[-1]`
+- One grader, one architecture and one data source (OAI). No external test set.
+- One surgeon labeled the latents and could see the KL grades. Agreement between
+  readers was not measured, and the retrained SAEs were not annotated.
+- Activation matching restores the size of the effect in all three retrained
+  SAEs, but in seed 3 most changed predictions are not KL0→KL1.
+- The effect rests on few latents. Sparing the three with the highest training
+  attribution reduces it from −0.058 to −0.009.
+- The keep-only controls in the paper use 5 random sets (QWK 0.002). With 200
+  sets the mean is 0.06 and the largest value 0.35, against 0.71 for the
+  clinician family.
+- The published runs drew a random contrast (CLAHE) limit per image at
+  evaluation. The code now fixes it.
+- The SAE training script did not set the PyTorch seed when the published SAEs
+  were trained. They are independent runs, but only their checkpoints reproduce
+  them exactly. The code now sets it.
+- Not for clinical use.
 
-For the ConvNeXt-Small hybrid checkpoint these shapes are `(B, 384, 14, 14)` and `(B, 768, 7, 7)` for 224x224 input. ConvNeXt-Tiny checkpoints can be used through the Tiny configs.
+## Citation
 
-## Command Line Tools
-
-Editable installation exposes these commands:
-
-- `knee-sae-extract`
-- `knee-sae-train`
-- `knee-sae-loss-recovery`
-- `knee-sae-exemplars`
-- `knee-sae-render-sheets`
-- `knee-sae-annotate`
-- `knee-sae-ablate`
-- `knee-sae-pipeline`
-- `knee-sae-bundle`
-- `knee-sae-analyze`
-
-The original Python scripts remain available under `scripts/`.
-
-## Verify
-
-```bash
-pytest
-knee-sae-pipeline --config configs/local_mps.yaml --preflight-only
+```bibtex
+@inproceedings{khatim2027causal,
+  title     = {Causal Validation of Clinician-Annotated Sparse Autoencoder Features
+               for Knee Osteoarthritis Grading Depends on Feature Matching Across Retraining},
+  author    = {Khatim, Nur Ahmad and Irfan, Ahmad Azmul A. and Arief, Mansur M.},
+  booktitle = {BioBIS 2027},
+  year      = {2027},
+  note      = {Accepted}
+}
 ```
 
-Use CUDA when reproducing the Stage 3/Stage 4 study runs:
-
-```bash
-knee-sae-pipeline --config configs/cuda_tiny_image.yaml --preflight-only
-```
-
-## Local Smoke Run
-
-Extract a small activation file:
-
-```bash
-knee-sae-extract --config configs/local_mps.yaml --max-images 16
-```
-
-Train a small Stage 3 SAE:
-
-```bash
-knee-sae-train --config configs/local_mps.yaml sae.max_steps=20 sae.max_tokens=20000
-```
-
-Run loss recovery on validation images:
-
-```bash
-knee-sae-loss-recovery \
-  --config configs/local_mps.yaml \
-  --sae-checkpoint outputs/sae_runs/stage3_x8/latest.pt \
-  --max-images 64
-```
-
-Export top-activating feature records for clinician review:
-
-```bash
-knee-sae-exemplars \
-  --config configs/local_mps.yaml \
-  --sae-checkpoint outputs/sae_runs/stage3_x8/latest.pt \
-  --feature-ids 0-31
-```
-
-Render contact sheets:
-
-```bash
-knee-sae-render-sheets \
-  --exemplar-jsonl outputs/research_runs/local_stage3_topk64_debug/exemplars/stage3_topk.jsonl \
-  --output-dir outputs/research_runs/local_stage3_topk64_debug/exemplars/contact_sheets
-```
-
-Create a ranked annotation table:
-
-```bash
-knee-sae-annotate \
-  --manifest outputs/research_runs/local_stage3_topk64_debug/exemplars/contact_sheets_all_active/manifest.json \
-  --output outputs/research_runs/local_stage3_topk64_debug/exemplars/feature_annotations_ranked.csv
-```
-
-## Pipeline Runner
-
-Run a tiny end-to-end smoke pipeline:
-
-```bash
-knee-sae-pipeline \
-  --config configs/local_mps.yaml \
-  --smoke \
-  --run-name pipeline_smoke \
-  --force \
-  --eval-splits val \
-  --feature-ids 0-2 \
-  --top-k 2
-```
-
-Run the CUDA profile after copying or mounting the checkpoint and data to the configured paths:
-
-```bash
-knee-sae-pipeline \
-  --config configs/cuda_tiny_image.yaml \
-  --run-name cuda_tiny_image_stage3_stage4 \
-  --hooks stage3 stage4 \
-  --eval-splits val test \
-  --feature-ids 0-255 \
-  --top-k 16 \
-  --contact-sheets \
-  --annotation-table
-```
-
-The runner writes `preflight_report.json` and `pipeline_summary.json` under `outputs/research_runs/<run-name>/`.
-
-## Release Bundle
-
-Create a lightweight CUDA bundle from a completed run:
-
-```bash
-knee-sae-bundle \
-  --run-dir outputs/research_runs/cuda_tiny_image_stage3_stage4 \
-  --output outputs/cuda_bundles/knee_sae_cuda_bundle.tar.gz
-```
-
-Use `--include-large` only when activation HDF5 files and SAE checkpoints can be shared under the relevant data-use agreements.
-
-## Current Limits
-
-The implemented pipeline covers activation extraction, SAE training, loss/QWK recovery, exemplar export, full-image/patch contact-sheet rendering, annotation CSV creation, optional draft-label experiments, and selected-latent SAE ablation. It does not package controlled imaging data, upstream Path B checkpoints, a clinician adjudication UI, longitudinal analysis, or SAE-NO experiments.
-
-[tests-badge]: https://github.com/naimackerman/knee-sae/actions/workflows/tests.yml/badge.svg
-[tests-link]: https://github.com/naimackerman/knee-sae/actions/workflows/tests.yml
-[paper-badge]: https://img.shields.io/badge/paper-TBD-lightgrey
-[paper-link]: PAPER_URL
-[doi-badge]: https://img.shields.io/badge/DOI-TBD-lightgrey
-[doi-link]: DOI_URL
-[python-badge]: https://img.shields.io/badge/python-3.10%2B-blue
-[reproducibility-badge]: https://img.shields.io/badge/reproducibility-documented-success
-[license-badge]: https://img.shields.io/badge/license-MIT-green
-
-<!-- Replace PAPER_URL and DOI_URL after publishing the paper and archive. -->
+Software metadata is in [CITATION.cff](CITATION.cff). Code is released under the
+[MIT License](LICENSE). The radiographs are not covered by it.

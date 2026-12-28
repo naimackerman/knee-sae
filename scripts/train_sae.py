@@ -128,6 +128,10 @@ def main() -> None:
     if activation_path is None or not activation_path.exists():
         raise FileNotFoundError(f"Activation file not found: {activation_path}")
 
+    # Seeds the weight initialisation and the batch order.
+    torch.manual_seed(int(cfg.seed))
+    np.random.seed(int(cfg.seed))
+
     device = resolve_device(str(cfg.device))
     torch.set_float32_matmul_precision(str(cfg.sae.get("matmul_precision", "high")))
 

@@ -111,7 +111,7 @@ class KLDataset(Dataset):
 
     @staticmethod
     def parse_laterality(filename: str) -> str:
-        """Parse knee laterality (L/R) from filename like '9001695L.png'."""
+        """Parse knee laterality (L/R) from filename like '<id>L.png'."""
         stem = Path(filename).stem
         if stem.endswith("L"):
             return "left"
@@ -121,7 +121,7 @@ class KLDataset(Dataset):
 
     @staticmethod
     def parse_patient_id(filename: str) -> str:
-        """Extract patient ID from filename like '9001695L.png'."""
+        """Extract patient ID from filename like '<id>L.png'."""
         stem = Path(filename).stem
         return stem.rstrip("LR")
 

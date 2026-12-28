@@ -75,13 +75,19 @@ def build_image_dataset(
     data_root: str | Path,
     split: str,
     use_train_transforms: bool = False,
+    eval_clip_limit: float | None = None,
 ):
-    """Build the upstream KLDataset with checkpoint-compatible preprocessing."""
+    """Build the upstream KLDataset with checkpoint-compatible preprocessing.
+
+    ``eval_clip_limit`` overrides the fixed CLAHE clip limit used at evaluation.
+    """
     add_patella_root(patella_root)
     from src.data.kl_dataset import KLDataset
     from src.data.transforms import get_eval_transforms, get_train_transforms
 
     preprocess_cfg = OmegaConf.create({"preprocessing": checkpoint["hyper_parameters"]["preprocessing"]})
+    if eval_clip_limit is not None:
+        preprocess_cfg.preprocessing.clahe.eval_clip_limit = float(eval_clip_limit)
     transform = get_train_transforms(preprocess_cfg) if use_train_transforms else get_eval_transforms(preprocess_cfg)
     return KLDataset(str(data_root), split=split, transform=transform)
 

@@ -78,14 +78,27 @@ def get_train_transforms(cfg: DictConfig) -> A.Compose:
     return A.Compose(transforms)
 
 
+def eval_clip_limit(clahe_cfg: DictConfig) -> tuple[float, float]:
+    """Fixed CLAHE clip limit for evaluation.
+
+    Albumentations reads a scalar ``clip_limit=c`` as "sample uniformly from
+    (1, c) for every image", so passing the scalar makes evaluation random.
+    Evaluation uses ``eval_clip_limit`` when it is set and otherwise the
+    midpoint of the training range.
+    """
+    value = clahe_cfg.get("eval_clip_limit")
+    value = (1.0 + float(clahe_cfg.clip_limit)) / 2.0 if value is None else float(value)
+    return (value, value)
+
+
 def get_eval_transforms(cfg: DictConfig) -> A.Compose:
-    """Evaluation transforms: CLAHE, histogram clip, normalize (no augmentation)."""
+    """Deterministic evaluation transforms: CLAHE, histogram clip, normalize."""
     prep = cfg.preprocessing
     transforms = []
 
     if hasattr(prep, "clahe") and prep.clahe is not None:
         transforms.append(A.CLAHE(
-            clip_limit=prep.clahe.clip_limit,
+            clip_limit=eval_clip_limit(prep.clahe),
             tile_grid_size=tuple(prep.clahe.tile_grid_size),
             p=1.0,
         ))
