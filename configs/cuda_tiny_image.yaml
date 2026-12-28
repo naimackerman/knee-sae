@@ -1,9 +1,5 @@
 # CUDA profile for the retrained image-only ConvNeXt-Tiny Path B checkpoint.
 #
-# Expected Colab/4090 layout:
-#   /content/knee-sae
-#   /content/knee-sae/kneexrai-fork
-#
 # Override these paths with environment variables or dotlist overrides, for example:
 #   export KNEE_SAE_PATELLA_ROOT=/data/kneexrai-fork
 #   export KNEE_SAE_CHECKPOINT=/data/kneexrai-fork/checkpoints/kl_sae_image/image-epoch=042-val_qwk=0.8339.ckpt
@@ -13,11 +9,11 @@
 seed: 42
 device: cuda
 
-patella_root: ${oc.env:KNEE_SAE_PATELLA_ROOT,"/content/knee-sae/kneexrai-fork"}
-checkpoint_path: ${oc.env:KNEE_SAE_CHECKPOINT,"/content/knee-sae/kneexrai-fork/checkpoints/kl_sae_image/image-epoch=042-val_qwk=0.8339.ckpt"}
-data_root: ${oc.env:KNEE_SAE_DATA_ROOT,"/content/knee-sae/kneexrai-fork/KneeXrayData/ClsKLData/kneeKL224_jsn_crop"}
+patella_root: ${oc.env:KNEE_SAE_PATELLA_ROOT,"./kneexrai-fork"}
+checkpoint_path: ${oc.env:KNEE_SAE_CHECKPOINT,"./kneexrai-fork/checkpoints/kl_sae_image/image-epoch=042-val_qwk=0.8339.ckpt"}
+data_root: ${oc.env:KNEE_SAE_DATA_ROOT,"./kneexrai-fork/KneeXrayData/ClsKLData/kneeKL224_jsn_crop"}
 feature_dir: null
-output_dir: ${oc.env:KNEE_SAE_OUTPUT_DIR,"/content/knee-sae/outputs"}
+output_dir: ${oc.env:KNEE_SAE_OUTPUT_DIR,"./outputs"}
 
 hooks:
   stage3:

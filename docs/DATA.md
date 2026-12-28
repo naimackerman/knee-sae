@@ -43,6 +43,8 @@ kneexrai-fork/KneeXrayData/ClsKLData/kneeKL224_jsn_crop/{train,val,test}/{0,1,2,
 | Training activations | `outputs/research_runs/cuda_stage4_cached_new/activations/train_convnext_hooks.h5` | `make activations` |
 | Test activations | `outputs/probe_baseline/test_stage4.h5` | `make activations` |
 
+The grader's training configuration and module are in `kneexrai-fork/`.
+
 Other locations can be set with environment variables:
 
 | Variable | Points to |

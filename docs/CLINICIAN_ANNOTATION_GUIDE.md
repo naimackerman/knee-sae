@@ -1,7 +1,7 @@
 # Knee-SAE Clinician Annotation Guide
 
-**Version:** implant-enhanced Markdown guide  
-**Use case:** Sparse Autoencoder (SAE) feature review for knee X-ray classification / Knee-XRAI research
+
+
 
 This guide explains how clinicians, orthopaedic reviewers, or radiology reviewers should fill the SAE feature annotation sheet.
 
