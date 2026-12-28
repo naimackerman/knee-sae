@@ -60,10 +60,14 @@ def collect() -> list[tuple[str, str, float, float, int]]:
     add(src, "attribution subspace overlap, minimum", min(pairs), 0.52, 2)
     add(src, "attribution subspace overlap, maximum", max(pairs), 0.54, 2)
 
-    for seed, delta, n in ((1, -0.053, 57), (2, -0.054, 59), (3, -0.052, 59)):
+    for seed, delta, n, cosine, p in ((1, -0.053, 57, -0.001, 0.54), (2, -0.054, 59, -0.006, 0.17), (3, -0.052, 59, -0.002, 0.28)):
         src = f"matching_seed{seed}.json"
+        same_inputs = load(src)["rules"]["cosine"]
+        add(src, f"seed {seed}, cosine matching, same inputs", same_inputs["delta_qwk"], cosine, 3)
+        add(src, f"seed {seed}, cosine matching, p", same_inputs["p"], p, 2)
         rule = load(src)["rules"]["activation_threshold"]
         add(src, f"seed {seed}, activation matching (r >= 0.7)", rule["delta_qwk"], delta, 3)
+        add(src, f"seed {seed}, activation matching, p", rule["p"], 0.005, 3)
         add(src, f"seed {seed}, matched latents", rule["n"], n, 0)
 
     src = "grade_boundaries.json"

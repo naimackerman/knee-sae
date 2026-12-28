@@ -46,15 +46,19 @@ latents are set to zero, so more negative means a larger effect.
 
 | Dictionary | Clinician family, matched by decoder cosine | Clinician family, matched by activation correlation (r ≥ 0.7)* | Label-free attribution set |
 |---|---|---|---|
-| Original (seed 0) | −0.0560 (no matching needed) | −0.058 (no matching needed) | −0.0307 |
-| Seed 1 | +0.0041 | −0.053 | −0.0237 |
-| Seed 2 | −0.0037 | −0.054 | −0.0168 |
-| Seed 3 | −0.0008 | −0.052 | −0.0493 |
+| Original (seed 0) | −0.058 (no matching needed) | −0.058 (no matching needed) | −0.0401 |
+| Seed 1 | −0.001 (p = 0.54) | −0.053 (p = 0.005) | −0.0339 |
+| Seed 2 | −0.006 (p = 0.17) | −0.054 (p = 0.005) | −0.0163 |
+| Seed 3 | −0.002 (p = 0.28) | −0.052 (p = 0.005) | −0.0421 |
 
-\* Exploratory. This rule was chosen after the first results were known. Effects
-in this column are measured with the SAE reconstruction error restored, on one
-shared set of cached activations.
+All effects are measured with the SAE reconstruction error restored. The two
+clinician-family columns use the same SAEs and the same cached test activations,
+so only the matching rule differs. The attribution column comes from a separate run.
 
+\* Exploratory. This rule was chosen after the first results were known.
+
+- In the main runs (reconstruction only), ablating the family changes QWK by −0.0560
+  in the original SAE and by −0.0001 ± 0.0039 in the retrained SAEs under cosine matching.
 - Random latent sets matched in size and activation energy change QWK by −0.0004 ± 0.0024.
 - Ablation changes 447 predictions, each by one grade: 354 KL0→KL1, 50 KL1→KL2, 35 KL3→KL2 and 8 KL2→KL1.
 - Decoder cosine similarity alone cannot show that a feature family is lost.
