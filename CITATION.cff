@@ -1,5 +1,5 @@
 cff-version: 1.2.0
-title: "Knee-SAE: causal validation of sparse autoencoder features for knee osteoarthritis grading"
+title: "KneeSAE: code and results"
 message: "If you use this software or its results, please cite the paper."
 type: software
 authors:
@@ -25,8 +25,8 @@ keywords:
   - medical imaging
   - reproducibility
 preferred-citation:
-  type: conference-paper
-  title: "Causal Validation of Clinician-Annotated Sparse Autoencoder Features for Knee Osteoarthritis Grading Depends on Feature Matching Across Retraining"
+  type: article
+  title: "KneeSAE: Causal Validation and Cross-Seed Replication of Clinician-Annotated Sparse Autoencoder Features in Knee Osteoarthritis Grading"
   authors:
     - family-names: Khatim
       given-names: Nur Ahmad
@@ -34,6 +34,8 @@ preferred-citation:
       given-names: Ahmad Azmul A.
     - family-names: Arief
       given-names: Mansur M.
-  collection-title: BioBIS 2027
-  year: 2027
-  status: in-press
+  journal: arXiv preprint
+  year: 2026
+  # Add when the preprint is posted:
+  # url: "https://arxiv.org/abs/<id>"
+  # doi: "10.48550/arXiv.<id>"

@@ -1,4 +1,4 @@
-# Knee-SAE
+# KneeSAE
 
 [![Tests](https://github.com/naimackerman/knee-sae/actions/workflows/tests.yml/badge.svg)](https://github.com/naimackerman/knee-sae/actions/workflows/tests.yml)
 ![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)
@@ -6,10 +6,12 @@
 
 Code and results for
 
-> N. A. Khatim, A. A. Irfan, and M. M. Arief, "Causal Validation of
-> Clinician-Annotated Sparse Autoencoder Features for Knee Osteoarthritis
-> Grading Depends on Feature Matching Across Retraining," BioBIS 2027.
-> *(Paper link to be added on publication.)*
+> N. A. Khatim, A. A. Irfan, and M. M. Arief, "KneeSAE: Causal Validation and
+> Cross-Seed Replication of Clinician-Annotated Sparse Autoencoder Features in
+> Knee Osteoarthritis Grading," arXiv preprint, 2026.
+> *(The arXiv link will be added here once the preprint is posted.)*
+
+An extended abstract of this work was accepted at BioBIS 2027.
 
 A sparse autoencoder (SAE) splits the internal activations of a neural network
 into sparse units called latents. An orthopedic surgeon labeled 102 latents of a
@@ -100,8 +102,8 @@ kneexrai-fork/    the grader's model and data-loading code (from Knee-xRAI)
   SAEs, but in seed 3 most changed predictions are not KL0→KL1.
 - The effect rests on few latents. Sparing the three with the highest training
   attribution reduces it from −0.058 to −0.009.
-- The keep-only controls in the paper use 5 random sets (QWK 0.002). With 200
-  sets the mean is 0.06 and the largest value 0.35, against 0.71 for the
+- Keep-only controls vary widely. Five random sets retain a QWK of 0.002, but over
+  200 sets the mean is 0.06 and the largest value 0.35, against 0.71 for the
   clinician family.
 - The published runs drew a random contrast (CLAHE) limit per image at
   evaluation. The code now fixes it.
@@ -112,14 +114,16 @@ kneexrai-fork/    the grader's model and data-loading code (from Knee-xRAI)
 
 ## Citation
 
+Please cite the paper:
+
 ```bibtex
-@inproceedings{khatim2027causal,
-  title     = {Causal Validation of Clinician-Annotated Sparse Autoencoder Features
-               for Knee Osteoarthritis Grading Depends on Feature Matching Across Retraining},
-  author    = {Khatim, Nur Ahmad and Irfan, Ahmad Azmul A. and Arief, Mansur M.},
-  booktitle = {BioBIS 2027},
-  year      = {2027},
-  note      = {Accepted}
+@misc{khatim2026kneesae,
+  title         = {{KneeSAE}: Causal Validation and Cross-Seed Replication of Clinician-Annotated
+                   Sparse Autoencoder Features in Knee Osteoarthritis Grading},
+  author        = {Khatim, Nur Ahmad and Irfan, Ahmad Azmul A. and Arief, Mansur M.},
+  year          = {2026},
+  howpublished  = {arXiv preprint},
+  note          = {arXiv identifier to be added}
 }
 ```
 

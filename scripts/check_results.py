@@ -78,6 +78,9 @@ def collect() -> list[tuple[str, str, float, float, int]]:
     add(src, "shared inputs, error restored", original["necessity"]["error_restored"]["delta_qwk"], -0.058, 3)
     add(src, "without the three top-ranked latents", original["concentration"]["without_top"]["3"], -0.009, 3)
 
+    add(src, "keep-only, 200 random sets, mean QWK", original["sufficiency"]["random_mean"], 0.06, 2)
+    add(src, "keep-only, 200 random sets, maximum QWK", original["sufficiency"]["random_max"], 0.35, 2)
+
     src = "probe_baseline/probe_baseline_r3.json"
     sweep = {r["rank"]: r["delta_qwk"] for r in load(src)["probe_subspace_sweep"]}
     add(src, "probe, rank 3 removed", sweep[3], -0.0597, 4)
