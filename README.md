@@ -97,7 +97,8 @@ and D = cached activations. None of them is in this repository. To set them up:
 1. Download the [dataset by Chen et al.](https://doi.org/10.17632/56rmx5bjcr.1)
    from Mendeley Data (CC BY 4.0) and run
    `make crops INPUT=/path/to/KneeXrayData/ClsKLData/kneeKL224`.
-2. Add the grader and SAE checkpoints (available on request, open an issue).
+2. Run `make models` to download the grader and the four SAEs from
+   [Zenodo](https://doi.org/10.5281/zenodo.25761483) (244 MB, CC BY 4.0).
 3. Run `make activations`.
 
 [docs/DATA.md](docs/DATA.md) gives the details.
@@ -168,5 +169,9 @@ Please cite the paper:
 }
 ```
 
+If you use the trained models, please also cite their Zenodo record,
+[10.5281/zenodo.25761483](https://doi.org/10.5281/zenodo.25761483).
+
 Software metadata is in [CITATION.cff](CITATION.cff). Code is released under the
-[MIT License](LICENSE). The radiographs are not covered by it.
+[MIT License](LICENSE). The trained models on Zenodo are
+released under CC BY 4.0. The radiographs are not covered by either license.

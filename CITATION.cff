@@ -18,6 +18,18 @@ authors:
 repository-code: "https://github.com/naimackerman/knee-sae"
 license: MIT
 version: 1.0.0
+references:
+  - type: data
+    title: "KneeSAE model files: knee osteoarthritis grader and sparse autoencoders"
+    authors:
+      - family-names: Khatim
+        given-names: Nur Ahmad
+      - family-names: Irfan
+        given-names: Ahmad Azmul A.
+      - family-names: Arief
+        given-names: Mansur M.
+    year: 2026
+    doi: 10.5281/zenodo.25761483
 keywords:
   - mechanistic interpretability
   - sparse autoencoders

@@ -62,9 +62,8 @@ if [[ "$missing" == 1 ]]; then
   cat >&2 <<EOF
 
 Required inputs are missing (see [missing] lines above).
-These live under outputs/ (git-ignored) and the LFS grader checkpoint; they are
-not part of a plain clone. See docs/DATA.md for how to obtain them, or run 'make verify' to check the already-
-committed numbers without re-running the model.
+Run 'make models' for the trained models and see docs/DATA.md for the images.
+To check the stored numbers without running the model, use 'make verify'.
 EOF
   exit 2
 fi
