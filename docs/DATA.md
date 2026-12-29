@@ -4,11 +4,23 @@ No radiographs, image identifiers or model weights are stored in this repository
 
 ## Radiographs
 
-The images come from the Osteoarthritis Initiative (OAI), as curated by Chen et
-al. and published as the
-[Knee Osteoarthritis Severity Grading Dataset](https://doi.org/10.17632/56rmx5bjcr.1).
-Follow the terms given there and by the OAI. We use the 224 × 224 KL-grading
-images with the split supplied by the dataset. No patient appears in two splits.
+The images are the 224 × 224 KL-grading images of the
+[Knee Osteoarthritis Severity Grading Dataset](https://doi.org/10.17632/56rmx5bjcr.1)
+by Chen et al., which they prepared from the Osteoarthritis Initiative (OAI). The
+dataset is published on Mendeley Data under CC BY 4.0. Please cite Chen et al. and
+acknowledge the OAI when you use it.
+
+1. Download `KneeXrayData.zip` (7.2 GB) from the link above and unpack it.
+2. Recreate our crops (about 1 minute):
+
+   ```bash
+   make crops INPUT=/path/to/KneeXrayData/ClsKLData/kneeKL224
+   ```
+
+   The command ends with `wrote 8260 of 8260 expected crops`.
+
+We use the split supplied by the dataset. The `auto_test` folder is not used. No
+patient appears in two splits.
 
 | Split | KL0 | KL1 | KL2 | KL3 | KL4 | Images | Patients |
 |---|---|---|---|---|---|---|---|
@@ -18,12 +30,12 @@ images with the split supplied by the dataset. No patient appears in two splits.
 
 ## Preprocessing
 
-1. **Joint-line crop.** Each image is cropped around the joint line with the
+1. **Joint-line crop.** Each image is cropped around the joint line and padded back
+   to 224 × 224 by `scripts/crop_radiographs.py`. The crop rows were predicted by the
    joint-space segmentation model of
-   [Knee-xRAI](https://doi.org/10.48550/arXiv.2604.23435) and padded back to
-   224 × 224. The cropping script and segmentation weights belong to that project
-   and are not included here. Our crop coordinates are listed per OAI image, so
-   they are available on request to people with access to the dataset.
+   [Knee-xRAI](https://doi.org/10.48550/arXiv.2604.23435). They are stored in
+   `data/crop_rows.json`, so the segmentation model is not needed. Images are
+   identified there by a fingerprint of their pixels, not by their OAI identifier.
 2. **Contrast and normalization.** CLAHE and intensity normalization are applied
    by `kneexrai-fork/src/data/transforms.py`.
 
@@ -39,7 +51,7 @@ kneexrai-fork/KneeXrayData/ClsKLData/kneeKL224_jsn_crop/{train,val,test}/{0,1,2,
 |---|---|---|
 | KL grader (336 MB) | `kneexrai-fork/checkpoints/kl_sae_image/image-epoch=042-val_qwk=0.8339.ckpt` | on request (open an issue) |
 | Original SAE (38 MB) | `outputs/research_runs/cuda_stage4_cached_new/sae_runs/stage4_x8/best.pt` | on request |
-| Retrained SAEs (38 MB each) | `outputs/seed_replication/seed{1,2,3}/sae_runs/stage4_x8/` | on request, or train new ones with `make seeds` |
+| Retrained SAEs (38 MB each) | `outputs/seed_replication/seed{1,2,3}/sae_runs/stage4_x8/` | on request, or train new ones with `make seeds` (1 h each on an Apple M4) |
 | Training activations | `outputs/research_runs/cuda_stage4_cached_new/activations/train_convnext_hooks.h5` | `make activations` |
 | Test activations | `outputs/probe_baseline/test_stage4.h5` | `make activations` |
 

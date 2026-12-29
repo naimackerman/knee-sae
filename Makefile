@@ -9,11 +9,12 @@ TEST_ACTS ?= outputs/probe_baseline/test_stage4.h5
 CONFIG ?= configs/local_mps.yaml
 DEVICE ?= cpu
 SEEDS ?= 1 2 3
+INPUT ?= KneeXrayData/ClsKLData/kneeKL224
 EXEMPLARS ?= outputs/exemplars/stage4_top16.jsonl
 SEED_SAE = outputs/seed_replication/seed$$s/sae_runs/stage4_x8/best.pt
 
 .DEFAULT_GOAL := help
-.PHONY: help install verify demo test figures canonical activations experiments reproduce seeds attribution mechanism spatial probe matching boundaries clean
+.PHONY: help install verify demo test figures canonical crops activations experiments reproduce seeds attribution mechanism spatial probe matching boundaries clean
 
 help:  ## Show this help
 	@grep -E '^[a-z-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-13s %s\n", $$1, $$2}'
@@ -39,8 +40,12 @@ canonical:  ## Rebuild canonical_numbers.json from results/predictions
 	$(PYTHON) scripts/build_canonical_numbers.py
 
 # --- Need the data and model files listed in docs/DATA.md ---
-# These write to results/. To return to the published values: git restore results canonical_numbers.json
+# Order: make crops, add the model files, make activations, make experiments.
+# The experiments write to results/. To return to the published values: git restore results canonical_numbers.json
 experiments: reproduce seeds attribution mechanism spatial probe matching boundaries  ## Rerun every experiment of the paper, in order
+
+crops:  ## Crop the radiographs; set INPUT to the kneeKL224 folder of the Mendeley dataset
+	$(PYTHON) scripts/crop_radiographs.py --input $(INPUT)
 
 activations:  ## Cache stage-4 activations of the training and test images
 	$(PYTHON) scripts/extract_activations.py --config $(CONFIG) --split train --hooks stage4 --output $(TRAIN_ACTS)

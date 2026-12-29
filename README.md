@@ -72,7 +72,7 @@ There are two levels.
 | You want to | Command | Needs | Time |
 |---|---|---|---|
 | **See every number in the paper** and check it against the stored results | `make verify` | nothing | 1 min, CPU |
-| **Rerun every experiment** from the models and images | `make experiments` | data and model files | several hours |
+| **Rerun every experiment** from the images and models | `make experiments` | data and model files | about 1.5 h, plus 1 h for each SAE that has to be trained |
 
 `make verify` prints each number, the value reported in the paper, the file it
 comes from, and the command that reruns that experiment. It does not run the models.
@@ -92,8 +92,15 @@ comes from, and the command that reruns that experiment. It does not run the mod
 
 Results are written to `results/`. Times are for an Apple M4 unless marked GPU. The
 needed files are A = grader checkpoint, B = SAE checkpoints, C = cropped radiographs
-and D = cached activations (`make activations`). None of them is in this repository.
-[docs/DATA.md](docs/DATA.md) explains how to obtain or rebuild them.
+and D = cached activations. None of them is in this repository. To set them up:
+
+1. Download the [dataset by Chen et al.](https://doi.org/10.17632/56rmx5bjcr.1)
+   from Mendeley Data (CC BY 4.0) and run
+   `make crops INPUT=/path/to/KneeXrayData/ClsKLData/kneeKL224`.
+2. Add the grader and SAE checkpoints (available on request, open an issue).
+3. Run `make activations`.
+
+[docs/DATA.md](docs/DATA.md) gives the details.
 
 **Figures.** `make figures` draws Fig. 3 from the stored results. Fig. 1 is a drawn
 schematic. Fig. 2 needs the radiographs
@@ -116,6 +123,7 @@ are described in [docs/REPRODUCIBILITY.md](docs/REPRODUCIBILITY.md).
 src/knee_sae/     library: SAE, hooks, interventions, matching rules, metrics
 scripts/          one script per pipeline stage, experiment or check
 configs/          saved run configurations (local MPS, CUDA, small test run)
+data/             crop rows of the radiographs (no images, no identifiers)
 results/          stored result files behind every reported number
 docs/             data access, reproducibility, annotation guide
 tests/            unit tests, also run by GitHub Actions

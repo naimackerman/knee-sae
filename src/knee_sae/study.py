@@ -28,7 +28,7 @@ def sae_path(seed: int) -> Path:
     """Checkpoint of the dictionary trained with ``seed`` (0 is the annotated one)."""
     if seed == REFERENCE_SEED:
         return _path("KNEE_SAE_REFERENCE_SAE", "outputs/research_runs/cuda_stage4_cached_new/sae_runs/stage4_x8/best.pt")
-    return _path("KNEE_SAE_SEED_ROOT", "outputs/seed_replication") / f"seed{seed}/sae_runs/stage4_x8/latest.pt"
+    return _path("KNEE_SAE_SEED_ROOT", "outputs/seed_replication") / f"seed{seed}/sae_runs/stage4_x8/best.pt"
 
 
 def clinician_family() -> list[int]:
