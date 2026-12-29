@@ -35,6 +35,7 @@ test:  ## Run the unit tests
 
 figures:  ## Draw the result figures from stored results
 	$(PYTHON) scripts/make_paper_figures.py --only transition necessity sufficiency
+	$(PYTHON) scripts/make_readme_figure.py
 
 canonical:  ## Rebuild canonical_numbers.json from results/predictions
 	$(PYTHON) scripts/build_canonical_numbers.py

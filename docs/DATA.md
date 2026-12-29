@@ -1,6 +1,7 @@
 # Data and model files
 
-No radiographs, image identifiers or model weights are stored in this repository.
+This repository stores no dataset images, image identifiers or model weights. The only
+X-rays in it are the small thumbnails in the README pipeline figure.
 
 ## Radiographs
 
