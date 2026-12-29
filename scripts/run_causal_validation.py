@@ -41,13 +41,13 @@ from knee_sae.config import expand_path, load_config
 from knee_sae.device import resolve_device
 from knee_sae.hooks import resolve_hook_modules, specs_from_config
 from knee_sae.patella_bridge import load_hybrid_model
+from knee_sae.sae import load_sae
 
 # Reuse the single-family evaluation machinery -- do not duplicate it.
 from scripts.evaluate_feature_ablation import (
     build_criterion,
     build_loader,
     evaluate,
-    load_sae,
 )
 from knee_sae import causal_validation as cval
 

@@ -27,7 +27,7 @@ from knee_sae.patella_bridge import (
     load_hybrid_model,
     model_uses_external_features,
 )
-from knee_sae.sae import SparseAutoencoder
+from knee_sae.sae import load_sae
 
 
 def parse_args() -> argparse.Namespace:
@@ -66,20 +66,6 @@ def parse_feature_ids(raw: str, latent_dim: int) -> list[int]:
         else:
             ids.append(int(part))
     return sorted(set(feature_id for feature_id in ids if 0 <= feature_id < latent_dim))
-
-
-def load_sae(path: Path, device: torch.device) -> tuple[SparseAutoencoder, dict]:
-    checkpoint = torch.load(path, map_location="cpu", weights_only=False)
-    sae = SparseAutoencoder(
-        input_dim=int(checkpoint["input_dim"]),
-        expansion_factor=int(checkpoint.get("expansion_factor", 1)),
-        latent_dim=int(checkpoint["latent_dim"]),
-        normalize_decoder=True,
-        top_k=checkpoint.get("top_k"),
-    )
-    sae.load_state_dict(checkpoint["model_state_dict"])
-    sae.eval().to(device)
-    return sae, checkpoint
 
 
 def predict_from_logits(logits: torch.Tensor) -> torch.Tensor:

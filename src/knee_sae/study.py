@@ -13,7 +13,8 @@ import torch
 
 from knee_sae.causal_validation import energy_matched_controls
 from knee_sae.metrics import quadratic_weighted_kappa
-from knee_sae.pooled import GraderHead, PooledEvaluator, load_sae, load_tokens, pooled_codes
+from knee_sae.pooled import GraderHead, PooledEvaluator, load_tokens, pooled_codes
+from knee_sae.sae import load_sae
 
 ROOT = Path(__file__).resolve().parents[2]
 RESULTS = ROOT / "results"
@@ -61,7 +62,7 @@ class Study:
             "KNEE_SAE_CHECKPOINT", "kneexrai-fork/checkpoints/kl_sae_image/image-epoch=042-val_qwk=0.8339.ckpt"))
 
     def sae(self, seed: int):
-        return load_sae(sae_path(seed), self.device)
+        return load_sae(sae_path(seed), self.device)[0].requires_grad_(False)
 
     def evaluator(self, sae) -> PooledEvaluator:
         return PooledEvaluator(sae, self.head, *self.test)

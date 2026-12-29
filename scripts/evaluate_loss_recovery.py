@@ -32,7 +32,7 @@ from knee_sae.patella_bridge import (
     load_hybrid_model,
     model_uses_external_features,
 )
-from knee_sae.sae import SparseAutoencoder
+from knee_sae.sae import load_sae
 
 
 def parse_args() -> argparse.Namespace:
@@ -43,20 +43,6 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--max-images", type=int, default=None)
     parser.add_argument("overrides", nargs="*", help="OmegaConf dotlist overrides.")
     return parser.parse_args()
-
-
-def load_sae(path: Path, device: torch.device) -> tuple[SparseAutoencoder, dict]:
-    checkpoint = torch.load(path, map_location="cpu", weights_only=False)
-    sae = SparseAutoencoder(
-        input_dim=int(checkpoint["input_dim"]),
-        expansion_factor=int(checkpoint.get("expansion_factor", 1)),
-        latent_dim=int(checkpoint["latent_dim"]),
-        normalize_decoder=True,
-        top_k=checkpoint.get("top_k"),
-    )
-    sae.load_state_dict(checkpoint["model_state_dict"])
-    sae.eval().to(device)
-    return sae, checkpoint
 
 
 def predict_from_logits(logits: torch.Tensor) -> torch.Tensor:

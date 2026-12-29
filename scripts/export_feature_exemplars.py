@@ -18,7 +18,7 @@ sys.path.insert(0, str(REPO_ROOT / "src"))
 from knee_sae.activations import iter_activation_chunks
 from knee_sae.config import ensure_dir, expand_path, load_config
 from knee_sae.device import resolve_device
-from knee_sae.sae import SparseAutoencoder
+from knee_sae.sae import load_sae
 
 
 def parse_args() -> argparse.Namespace:
@@ -45,20 +45,6 @@ def parse_feature_ids(raw: str | None, latent_dim: int) -> list[int]:
         else:
             ids.append(int(part))
     return sorted(set(feature_id for feature_id in ids if 0 <= feature_id < latent_dim))
-
-
-def load_sae(path: Path, device: torch.device) -> tuple[SparseAutoencoder, dict]:
-    checkpoint = torch.load(path, map_location="cpu", weights_only=False)
-    sae = SparseAutoencoder(
-        input_dim=int(checkpoint["input_dim"]),
-        expansion_factor=int(checkpoint.get("expansion_factor", 1)),
-        latent_dim=int(checkpoint["latent_dim"]),
-        normalize_decoder=True,
-        top_k=checkpoint.get("top_k"),
-    )
-    sae.load_state_dict(checkpoint["model_state_dict"])
-    sae.eval().to(device)
-    return sae, checkpoint
 
 
 def merge_topk(

@@ -1,8 +1,9 @@
-"""Sparse autoencoder modules and objective."""
+"""Top-K sparse autoencoder: model, training loss and checkpoint loading."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 
 import torch
 import torch.nn as nn
@@ -18,16 +19,16 @@ class SAELoss:
 
 
 class SparseAutoencoder(nn.Module):
-    """ReLU SAE with optional Top-K sparsity and an L1 sparsity penalty.
+    """Sparse autoencoder of Equation 1 in the paper.
 
-    The training objective is exactly:
+        f(x)  = TopK(ReLU(W_e x + b_e))
+        x_hat = W_d f(x) + b_d
 
-        MSE(x, x_hat) + lambda * mean(abs(f(x)))
-
-    Decoder columns are normalized after optimizer steps to prevent the
-    encoder/decoder rescaling degeneracy that otherwise weakens the L1 term.
-    If ``top_k`` is set, only the largest K ReLU activations per token are
-    retained before decoding and computing the L1 term.
+    ``top_k`` latents at most are active per token. The paper trains with the
+    reconstruction error alone, because TopK already enforces sparsity. An L1
+    penalty is available through ``l1_coefficient`` but is 0 in every config.
+    Decoder columns are kept at unit norm, so a latent's activation is the length
+    of its contribution to the reconstruction.
     """
 
     def __init__(
@@ -43,7 +44,7 @@ class SparseAutoencoder(nn.Module):
         self.expansion_factor = int(expansion_factor)
         self.latent_dim = int(latent_dim or self.input_dim * self.expansion_factor)
         self.normalize_decoder = bool(normalize_decoder)
-        self.top_k = None if top_k in (None, 0, "", "null", "None") else int(top_k)
+        self.top_k = None if top_k is None else int(top_k)
         if self.top_k is not None and not (0 < self.top_k <= self.latent_dim):
             raise ValueError(f"top_k must be between 1 and latent_dim={self.latent_dim}, got {self.top_k}")
 
@@ -59,6 +60,7 @@ class SparseAutoencoder(nn.Module):
         self.normalize_decoder_weights()
 
     def encode(self, x: torch.Tensor) -> torch.Tensor:
+        """Latent activations: the ``top_k`` largest per token, all others zero."""
         features = F.relu(self.encoder(x))
         if self.top_k is None or self.top_k >= self.latent_dim:
             return features
@@ -74,7 +76,8 @@ class SparseAutoencoder(nn.Module):
         reconstruction = self.decode(features)
         return reconstruction, features
 
-    def loss(self, x: torch.Tensor, l1_coefficient: float) -> SAELoss:
+    def loss(self, x: torch.Tensor, l1_coefficient: float = 0.0) -> SAELoss:
+        """Mean squared reconstruction error plus an optional L1 penalty."""
         reconstruction, features = self(x)
         reconstruction_loss = F.mse_loss(reconstruction, x, reduction="mean")
         l1_loss = features.abs().mean()
@@ -89,6 +92,7 @@ class SparseAutoencoder(nn.Module):
 
     @torch.no_grad()
     def normalize_decoder_weights(self) -> None:
+        """Rescale decoder columns to unit norm. Call after every optimizer step."""
         if not self.normalize_decoder:
             return
         weight = self.decoder.weight.data
@@ -97,10 +101,27 @@ class SparseAutoencoder(nn.Module):
 
     @torch.no_grad()
     def remove_decoder_gradient_parallel_component(self) -> None:
-        """Project decoder gradients away from current unit-norm directions."""
+        """Drop the gradient part that only changes a decoder column's length.
+
+        The unit-norm constraint would undo that part. Call before the optimizer step.
+        """
         if not self.normalize_decoder or self.decoder.weight.grad is None:
             return
         weight = self.decoder.weight.data
         grad = self.decoder.weight.grad
         parallel = (grad * weight).sum(dim=0, keepdim=True) * weight
         grad.sub_(parallel)
+
+
+def load_sae(path: str | Path, device: str | torch.device = "cpu") -> tuple[SparseAutoencoder, dict]:
+    """Load a checkpoint written by ``train_sae.py``: the SAE in evaluation mode and its metadata.
+
+    Weights keep ``requires_grad``, because attribution runs a backward pass through the SAE.
+    """
+    checkpoint = torch.load(path, map_location="cpu", weights_only=False)
+    sae = SparseAutoencoder(
+        input_dim=checkpoint["input_dim"], latent_dim=checkpoint["latent_dim"],
+        expansion_factor=checkpoint["expansion_factor"], top_k=checkpoint["top_k"],
+    )
+    sae.load_state_dict(checkpoint["model_state_dict"])
+    return sae.eval().to(device), checkpoint

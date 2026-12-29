@@ -32,17 +32,6 @@ _HEAD_KEYS = {
 }
 
 
-def load_sae(path: str | Path, device: str | torch.device = "cpu") -> SparseAutoencoder:
-    """Load a trained SAE checkpoint in evaluation mode."""
-    ckpt = torch.load(path, map_location="cpu", weights_only=False)
-    sae = SparseAutoencoder(
-        input_dim=ckpt["input_dim"], latent_dim=ckpt["latent_dim"],
-        expansion_factor=ckpt["expansion_factor"], top_k=ckpt["top_k"],
-    )
-    sae.load_state_dict(ckpt["model_state_dict"])
-    return sae.eval().requires_grad_(False).to(device)
-
-
 def load_tokens(path: str | Path) -> tuple[torch.Tensor, np.ndarray]:
     """Return Stage-4 tokens ``[images * 49, 768]`` and the image labels."""
     with h5py.File(path, "r") as f:

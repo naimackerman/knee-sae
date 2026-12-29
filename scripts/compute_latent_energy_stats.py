@@ -32,7 +32,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "src"))
 sys.path.insert(0, str(REPO_ROOT))
 
-from scripts.evaluate_feature_ablation import load_sae
+from knee_sae.sae import load_sae
 
 
 def parse_args() -> argparse.Namespace:
