@@ -12,6 +12,21 @@ from pathlib import Path
 import numpy as np
 
 RESULTS = Path(__file__).resolve().parents[1] / "results"
+# Experiment behind each result file: (title, command that reruns it).
+EXPERIMENTS = {
+    "predictions/": ("Necessity, sufficiency, behavioral signature, reconstruction (Fig. 3)", "make reproduce"),
+    "seed_replication/seed_replication": ("Decoder cosine matching in the retrained SAEs (Table I)", "make seeds"),
+    "seed_replication/denovo": ("Sets chosen only for central activation", "make spatial"),
+    "mechanism_checks/": ("Error-restored effects and attribution sets (Table I)", "make mechanism"),
+    "subspace/": ("Subspace overlap of the clinician family", "make mechanism"),
+    "attribution/": ("Selection of the attribution sets", "make attribution"),
+    "matching_seed": ("Matching rules under identical conditions (Table II)", "make matching"),
+    "original_dictionary": ("200 random sets and few-latent check on shared inputs", "make matching"),
+    "grade_boundaries": ("KL1/KL2 and KL2/KL3 boundaries", "make boundaries"),
+    "probe_baseline/": ("Supervised probe", "make probe"),
+    "spatial_reid": ("Spatial centrality score (Fig. 2 caption)", "make spatial"),
+    "energy_match_ks": ("Energy match of the control sets", "make spatial"),
+}
 
 
 def load(name: str) -> dict:
@@ -214,11 +229,18 @@ def collect() -> list[tuple[str, str, float, float, int]]:
 
 def main() -> int:
     failed = 0
-    rows = collect()
+    # Group by experiment, in the order of EXPERIMENTS.
+    order = list(EXPERIMENTS)
+    rows = sorted(collect(), key=lambda r: next(i for i, k in enumerate(order) if r[0].startswith(k)))
+    current = None
     for source, quantity, stored, reported, decimals in rows:
         ok = abs(stored - reported) <= 0.5 * 10**-decimals + 1e-9
         failed += not ok
-        print(f"{'ok  ' if ok else 'FAIL'} {quantity:52s} {stored:+10.4f}  reported {reported:+.{decimals}f}  {source}")
+        title, command = next(v for k, v in EXPERIMENTS.items() if source.startswith(k))
+        if title != current:
+            print(f"\n{title}   [rerun: {command}]")
+            current = title
+        print(f"  {'ok  ' if ok else 'FAIL'} {quantity:52s} {stored:+10.4f}  reported {reported:+.{decimals}f}  {source}")
     print(f"\n{len(rows)} values checked, {failed} mismatches")
     return int(failed > 0)
 

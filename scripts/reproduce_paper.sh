@@ -55,7 +55,7 @@ log() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
 
 # ---- preflight: fail early with a clear message if inputs are missing -------
 missing=0
-for f in "$SAE_STAGE4" "$SAE_STAGE3" "$FEATURE_GROUPS" "$CONFIG"; do
+for f in "$SAE_STAGE4" "$FEATURE_GROUPS" "$CONFIG"; do
   if [[ ! -e "$f" ]]; then echo "  [missing] $f"; missing=1; fi
 done
 if [[ "$missing" == 1 ]]; then
@@ -107,6 +107,8 @@ done
 for split in test val; do
   for stage in 3 4; do
     if [[ "$stage" == 3 ]]; then sae="$SAE_STAGE3"; else sae="$SAE_STAGE4"; fi
+    # Stage 3 is not used in the paper, so its SAE is optional.
+    if [[ ! -e "$sae" ]]; then log "Skipping stage $stage (no SAE)"; continue; fi
     log "Fidelity (loss recovery): $split stage$stage"
     $PY scripts/evaluate_loss_recovery.py \
         --config "$CONFIG" \

@@ -32,7 +32,7 @@ cd knee-sae
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
 
-make verify   # check every reported number against the stored results (about 1 min)
+make verify   # show every number in the paper and check it (about 1 min)
 make demo     # train, match and ablate two small SAEs on synthetic data (about 10 s)
 make test     # unit tests
 ```
@@ -65,29 +65,46 @@ weaker (p = 0.02 to 0.09), because the rule also gives some random families an e
 - Ablation changes 447 predictions, each by one grade: 354 KL0→KL1, 50 KL1→KL2, 35 KL3→KL2 and 8 KL2→KL1.
 - Decoder cosine similarity alone cannot show that a feature family is lost.
 
-## Reproducing each result
+## Reproducing the paper
 
-| Result | Command | Output | Needs | Time |
-|---|---|---|---|---|
-| All reported numbers | `make verify` | terminal | nothing | 1 min, CPU |
-| Transition matrix and other single-dictionary figures | `make figures` | `outputs/figures/` | nothing | 10 s, CPU |
-| Necessity, controls, sufficiency, fidelity | `make reproduce` | `results/predictions/` | A, B, C | GPU |
-| Error-restored effects, attribution effects and overlap (table above) | `make mechanism` | `results/mechanism_checks/`, `results/subspace/` | A, B, C | 20 min, M4 |
-| Selection of the attribution sets | `make attribution` | `results/attribution/` | A, B, C | 2 min per seed, M4 |
-| Sets chosen only for central activation | `make spatial` | `results/seed_replication/denovo_*.json` | A, B, C, D | 7 min, M4 |
-| Retrained SAEs, cosine matching | `make seeds` | `outputs/seed_replication/` | A, B, C, D | 1 h per seed, M4 |
-| Supervised probe | `make probe` | `outputs/probe_baseline/` | A, B, C, D | 5 min, M4 |
-| Matching rules (exploratory) | `make matching` | `results/matching_seed*.json` | A, B, D | 5 min per seed, M4 |
-| KL1/KL2 and KL2/KL3 boundaries (exploratory) | `make boundaries` | `results/grade_boundaries.json` | A, B, D | 5 min, M4 |
+There are two levels.
 
-In the paper, Table I comes from `make seeds` and `make mechanism`, Table II from
-`make matching`, and Fig. 3 from `make figures`. Fig. 1 is a drawn schematic. Fig. 2
-needs the radiographs (`python scripts/make_paper_figures.py --only exemplars`).
-`configs/paper_sae_stage4.yaml` holds the SAE training settings.
+| You want to | Command | Needs | Time |
+|---|---|---|---|
+| **See every number in the paper** and check it against the stored results | `make verify` | nothing | 1 min, CPU |
+| **Rerun every experiment** from the models and images | `make experiments` | data and model files | several hours |
 
-A = grader checkpoint, B = SAE checkpoints, C = cropped radiographs, D = cached
-activations. See [docs/DATA.md](docs/DATA.md) for how to obtain or rebuild them.
-"M4" is an Apple M4 with the MPS backend.
+`make verify` prints each number, the value reported in the paper, the file it
+comes from, and the command that reruns that experiment. It does not run the models.
+
+`make experiments` runs the commands below in order. You can also run one at a time.
+
+| Paper | Experiment | Command | Results | Needs | Time |
+|---|---|---|---|---|---|
+| Section IV-A, Fig. 3 | Reconstruction, necessity, sufficiency, behavioral signature | `make reproduce` | `predictions/` | A, B, C | GPU |
+| Table I, left | Decoder cosine matching in seeds 1–3 | `make seeds` | `seed_replication/` | A, B, C, D | 5 min per seed, or 1 h if the SAE must be trained |
+| Table I, right | Selection of the attribution sets | `make attribution` | `attribution/` | A, B, C | 2 min per SAE |
+| Table I, right | Error-restored effects, behavioral signatures, subspace overlap | `make mechanism` | `mechanism_checks/`, `subspace/` | A, B, C | 20 min |
+| Table II | Matching rules, 200 random sets, few-latent check | `make matching` | `matching_seed*.json`, `original_dictionary.json` | A, B, D | 5 min |
+| Section IV-A | KL1/KL2 and KL2/KL3 boundaries | `make boundaries` | `grade_boundaries.json` | A, B, D | 5 min |
+| Section IV-A | Supervised probe | `make probe` | `probe_baseline/` | A, B, C, D | 6 min |
+| Section V, Fig. 2 caption | Spatial score, energy match, centrally active sets | `make spatial` | `spatial_reid.json`, `energy_match_ks.json`, `seed_replication/denovo_*` | A, B, C, D | 10 min |
+
+Results are written to `results/`. Times are for an Apple M4 unless marked GPU. The
+needed files are A = grader checkpoint, B = SAE checkpoints, C = cropped radiographs
+and D = cached activations (`make activations`). None of them is in this repository.
+[docs/DATA.md](docs/DATA.md) explains how to obtain or rebuild them.
+
+**Figures.** `make figures` draws Fig. 3 from the stored results. Fig. 1 is a drawn
+schematic. Fig. 2 needs the radiographs
+(`python scripts/make_paper_figures.py --only exemplars`).
+
+**SAE training.** `configs/paper_sae_stage4.yaml` holds the settings, for example
+`python scripts/train_sae.py --config configs/paper_sae_stage4.yaml seed=1`.
+
+**After a rerun,** `make verify` may report small mismatches, because it compares at
+the precision printed in the paper. Use `git diff results` to see the changes and
+`git restore results canonical_numbers.json` to return to the published values.
 
 **Expected variation.** Repeated evaluations differ by up to ±0.003 QWK within a
 run and ±0.008 between runs. Treat |ΔQWK| below about 0.01 as noise. The causes

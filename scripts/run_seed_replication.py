@@ -71,7 +71,8 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--max-steps", type=int, default=5000)
     p.add_argument("--batch-size", type=int, default=16384)
     p.add_argument("--out-root", default=str(REPO_ROOT / "outputs" / "seed_replication"))
-    p.add_argument("--skip-train", action="store_true", help="reuse SAEs already trained")
+    p.add_argument("--retrain", action="store_true", help="train again and overwrite existing SAEs")
+    p.add_argument("--output", default=None, help="result file; default <out-root>/seed_replication.json")
     p.add_argument("--max-images", type=int, default=None, help="cap eval images (smoke test only)")
     return p.parse_args()
 
@@ -90,7 +91,7 @@ def train_seed_sae(seed: int, out_dir: Path, args, device_str: str) -> Path:
             return latest
         raise FileNotFoundError(f"no SAE checkpoint under {run_dir}")
 
-    if args.skip_train and (best.exists() or latest.exists()):
+    if not args.retrain and (best.exists() or latest.exists()):
         print(f"  [seed {seed}] reusing existing checkpoint")
         return resolve()
     cmd = [
@@ -153,6 +154,7 @@ def main() -> None:
     seeds = [int(s) for s in args.seeds.split(",") if s.strip()]
     out_root = Path(args.out_root)
     out_root.mkdir(parents=True, exist_ok=True)
+    output = Path(args.output) if args.output else out_root / "seed_replication.json"
 
     cfg = load_config(args.config, [])
     device = resolve_device(str(cfg.device))
@@ -244,7 +246,7 @@ def main() -> None:
             "runtime_sec": round(time.time() - t0, 1),
         }
         results["per_seed"].append(entry)
-        (out_root / "seed_replication.json").write_text(json.dumps(results, indent=2))
+        output.write_text(json.dumps(results, indent=2))
         print(f"  seed {seed} done in {entry['runtime_sec']:.0f}s")
 
     deltas = [e["delta_qwk"] for e in results["per_seed"]]
@@ -255,7 +257,7 @@ def main() -> None:
         "all_negative": bool(all(d < 0 for d in deltas)),
         "cos_median_mean": float(np.mean([e["match"]["cos_median"] for e in results["per_seed"]])),
     }
-    (out_root / "seed_replication.json").write_text(json.dumps(results, indent=2))
+    output.write_text(json.dumps(results, indent=2))
     print("\nSUMMARY", json.dumps(results["summary"], indent=2))
 
 

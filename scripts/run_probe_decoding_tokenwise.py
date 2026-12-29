@@ -10,18 +10,17 @@ mean-pooled per image, which is how the SAE is used everywhere else in the paper
 For comparison, the old pooled-then-encoded variant is recomputed in the same
 run, so the two can be read side by side.
 
-numpy + h5py + scikit-learn only (no torch). SAE weights are read from an .npz
-exported from the checkpoint (keys W_e, b_e, W_d, b_d, top_k).
+The computation uses numpy and scikit-learn. torch only loads the checkpoint.
 
 Example
 -------
 python scripts/run_probe_decoding_tokenwise.py \
   --train-acts outputs/research_runs/cuda_stage4_cached_new/activations/train_convnext_hooks.h5 \
   --test-acts  outputs/probe_baseline/test_stage4.h5 \
-  --sae-npz    outputs/probe_baseline/sae_stage4_seed0_weights.npz \
+  --sae-checkpoint outputs/research_runs/cuda_stage4_cached_new/sae_runs/stage4_x8/best.pt \
   --feature-groups results/feature_groups.json \
   --latent-stats   results/latent_stats.npz \
-  --output outputs/probe_baseline/probe_decoding_tokenwise.json
+  --output results/probe_baseline/probe_decoding_tokenwise.json
 """
 
 from __future__ import annotations
@@ -33,17 +32,26 @@ from pathlib import Path
 
 import h5py
 import numpy as np
+import torch
 from scipy import sparse
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import balanced_accuracy_score, roc_auc_score
 from sklearn.preprocessing import StandardScaler
 
 
+def load_weights(path: str) -> dict:
+    """SAE weights of a checkpoint as numpy arrays."""
+    ckpt = torch.load(path, map_location="cpu", weights_only=False)
+    state = {k: v.float().numpy() for k, v in ckpt["model_state_dict"].items()}
+    return {"W_e": state["encoder.weight"], "b_e": state["encoder.bias"],
+            "W_d": state["decoder.weight"], "b_d": state["decoder.bias"], "top_k": np.array(ckpt["top_k"])}
+
+
 def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--train-acts", required=True)
     p.add_argument("--test-acts", required=True)
-    p.add_argument("--sae-npz", required=True)
+    p.add_argument("--sae-checkpoint", required=True)
     p.add_argument("--feature-groups", required=True)
     p.add_argument("--latent-stats", required=True)
     p.add_argument("--stage", default="stage4")
@@ -138,7 +146,7 @@ def energy_matched_controls(target_ids, energy, n_sets, seed, tol_pct=5.0):
 def main() -> None:
     a = parse_args()
     t0 = time.time()
-    w = np.load(a.sae_npz)
+    w = load_weights(a.sae_checkpoint)
     We, be, k = w["W_e"].astype(np.float32), w["b_e"].astype(np.float32), int(w["top_k"])
     js = [int(x) for x in json.load(open(a.feature_groups))[a.stage][a.group]["feature_ids"]]
     energy = np.load(a.latent_stats)["mean_mag_all"]
