@@ -162,7 +162,7 @@ Please cite the paper:
 @misc{khatim2026kneesae,
   title         = {{KneeSAE}: Causal Validation and Cross-Seed Replication of Clinician-Annotated
                    Sparse Autoencoder Features in Knee Osteoarthritis Grading},
-  author        = {Khatim, Nur Ahmad and Irfan, Ahmad Azmul A. and Arief, Mansur M.},
+  author        = {Khatim, Nur Ahmad and Irfan, Azmul A. and Arief, Mansur M.},
   year          = {2026},
   howpublished  = {arXiv preprint},
   note          = {arXiv identifier to be added}
