@@ -109,8 +109,9 @@ schematic. Fig. 2 needs the radiographs
 **SAE training.** `configs/paper_sae_stage4.yaml` holds the settings, for example
 `python scripts/train_sae.py --config configs/paper_sae_stage4.yaml seed=1`.
 
-**After a rerun,** `make verify` may report small mismatches, because it compares at
-the precision printed in the paper. Use `git diff results` to see the changes and
+**After a rerun,** `make verify` reports mismatches, because it compares at the precision
+printed in the paper. [docs/REPRODUCIBILITY.md](docs/REPRODUCIBILITY.md) shows typical
+differences. Use `git diff results` to see the changes and
 `git restore results canonical_numbers.json` to return to the published values.
 
 **Expected variation.** Repeated evaluations differ by up to ±0.003 QWK within a

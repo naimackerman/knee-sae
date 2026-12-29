@@ -49,7 +49,7 @@ kneexrai-fork/KneeXrayData/ClsKLData/kneeKL224_jsn_crop/{train,val,test}/{0,1,2,
 
 | File | Default location | How to get it |
 |---|---|---|
-| KL grader (336 MB) | `kneexrai-fork/checkpoints/kl_sae_image/image-epoch=042-val_qwk=0.8339.ckpt` | on request (open an issue) |
+| KL grader (112 MB) | `kneexrai-fork/checkpoints/kl_sae_image/image-epoch=042-val_qwk=0.8339.ckpt` | on request (open an issue) |
 | Original SAE (38 MB) | `outputs/research_runs/cuda_stage4_cached_new/sae_runs/stage4_x8/best.pt` | on request |
 | Retrained SAEs (38 MB each) | `outputs/seed_replication/seed{1,2,3}/sae_runs/stage4_x8/` | on request, or train new ones with `make seeds` (1 h each on an Apple M4) |
 | Training activations | `outputs/research_runs/cuda_stage4_cached_new/activations/train_convnext_hooks.h5` | `make activations` |

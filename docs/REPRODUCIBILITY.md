@@ -37,6 +37,28 @@ The exact CUDA and package versions of the published GPU run were not recorded.
    gives different dictionaries. The seed is now set.
 3. **Hardware.** Floating-point differences between devices move QWK by about 0.001.
 
+## What a rerun gives
+
+We repeated part of the study from a fresh clone, using only the public dataset,
+`make crops`, the model files, `make activations`, `make matching SEEDS=1` and
+`make seeds` (Apple M4, 9 minutes in total).
+
+| Quantity | Published | Rerun |
+|---|---|---|
+| Family ablation, shared inputs | −0.062 | −0.062 |
+| Family ablation, error restored | −0.058 | −0.058 |
+| Keep-only family, QWK | 0.707 | 0.703 |
+| 200 random sets, mean / maximum QWK | 0.06 / 0.35 | 0.05 / 0.34 |
+| Seed 1, cosine matching, shared inputs | −0.001 (p = 0.54) | −0.002 (p = 0.36) |
+| Seed 1, activation matching, r ≥ 0.7 | −0.053 (p = 0.005, 57 latents) | −0.057 (p = 0.005, 53 latents) |
+| Seeds 1–3, cosine matching, main test | +0.0041, −0.0037, −0.0008 | −0.0032, −0.0076, +0.0002 |
+| Seeds 1–3, median best cosine | 0.454, 0.471, 0.469 | 0.454, 0.471, 0.469 |
+| Active latents | 5,493 | 5,763 |
+
+The conclusions are the same. The numbers are not identical, because the activations
+are now computed with a fixed contrast limit instead of a random one. `make verify`
+therefore reports mismatches after a rerun.
+
 ## Result files
 
 | File in `results/` | Written by |
