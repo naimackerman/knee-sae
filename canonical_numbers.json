@@ -14,9 +14,7 @@
       "group": "joint_space_contour",
       "n_latents": 102
     },
-    "sources": "results/predictions/ (published CUDA run, seed 0, CUBLAS_WORKSPACE_CONFIG=:4096:8, torch.use_deterministic_algorithms)",
-    "pod": "ssh:runpod-server (RunPod A-series GPU), system python3 + CUDA",
-    "residual_baseline_note": "Table-2 Stage4-test recon QWK (0.8493, fidelity harness) vs causal-battery baseline (0.8490) differ by 0.0003 = matmul accumulation-order noise; same physical quantity, same run."
+    "sources": "results/predictions/ (published CUDA run, seed 0, CUBLAS_WORKSPACE_CONFIG=:4096:8, torch.use_deterministic_algorithms)"
   },
   "test": {
     "n_images": 1656,

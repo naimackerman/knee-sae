@@ -1,5 +1,3 @@
-"""Top-K sparse autoencoder: model, training loss and checkpoint loading."""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -19,17 +17,7 @@ class SAELoss:
 
 
 class SparseAutoencoder(nn.Module):
-    """Sparse autoencoder of Equation 1 in the paper.
-
-        f(x)  = TopK(ReLU(W_e x + b_e))
-        x_hat = W_d f(x) + b_d
-
-    ``top_k`` latents at most are active per token. The paper trains with the
-    reconstruction error alone, because TopK already enforces sparsity. An L1
-    penalty is available through ``l1_coefficient`` but is 0 in every config.
-    Decoder columns are kept at unit norm, so a latent's activation is the length
-    of its contribution to the reconstruction.
-    """
+    """f(x) = TopK(ReLU(W_e x + b_e)), x_hat = W_d f(x) + b_d (Eq. 1)."""
 
     def __init__(
         self,
@@ -60,7 +48,6 @@ class SparseAutoencoder(nn.Module):
         self.normalize_decoder_weights()
 
     def encode(self, x: torch.Tensor) -> torch.Tensor:
-        """Latent activations: the ``top_k`` largest per token, all others zero."""
         features = F.relu(self.encoder(x))
         if self.top_k is None or self.top_k >= self.latent_dim:
             return features
@@ -77,7 +64,6 @@ class SparseAutoencoder(nn.Module):
         return reconstruction, features
 
     def loss(self, x: torch.Tensor, l1_coefficient: float = 0.0) -> SAELoss:
-        """Mean squared reconstruction error plus an optional L1 penalty."""
         reconstruction, features = self(x)
         reconstruction_loss = F.mse_loss(reconstruction, x, reduction="mean")
         l1_loss = features.abs().mean()
@@ -92,7 +78,6 @@ class SparseAutoencoder(nn.Module):
 
     @torch.no_grad()
     def normalize_decoder_weights(self) -> None:
-        """Rescale decoder columns to unit norm. Call after every optimizer step."""
         if not self.normalize_decoder:
             return
         weight = self.decoder.weight.data
@@ -101,10 +86,6 @@ class SparseAutoencoder(nn.Module):
 
     @torch.no_grad()
     def remove_decoder_gradient_parallel_component(self) -> None:
-        """Drop the gradient part that only changes a decoder column's length.
-
-        The unit-norm constraint would undo that part. Call before the optimizer step.
-        """
         if not self.normalize_decoder or self.decoder.weight.grad is None:
             return
         weight = self.decoder.weight.data
@@ -114,10 +95,6 @@ class SparseAutoencoder(nn.Module):
 
 
 def load_sae(path: str | Path, device: str | torch.device = "cpu") -> tuple[SparseAutoencoder, dict]:
-    """Load a checkpoint written by ``train_sae.py``: the SAE in evaluation mode and its metadata.
-
-    Weights keep ``requires_grad``, because attribution runs a backward pass through the SAE.
-    """
     checkpoint = torch.load(path, map_location="cpu", weights_only=False)
     sae = SparseAutoencoder(
         input_dim=checkpoint["input_dim"], latent_dim=checkpoint["latent_dim"],

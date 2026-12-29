@@ -84,3 +84,4 @@ def test_load_sae_restores_the_saved_model(tmp_path):
 
     assert torch.equal(loaded(x)[0], sae(x)[0])
     assert checkpoint["hook_name"] == "stage4"
+    assert loaded.encoder.weight.requires_grad
