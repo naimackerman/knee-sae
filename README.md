@@ -55,7 +55,9 @@ All effects are measured with the SAE reconstruction error restored. The two
 clinician-family columns use the same SAEs and the same cached test activations,
 so only the matching rule differs. The attribution column comes from a separate run.
 
-\* Exploratory. This rule was chosen after the first results were known.
+\* Exploratory. This rule was chosen after the first results were known. Without the
+r ≥ 0.7 threshold the effects are similar (−0.054 to −0.055) but the evidence is
+weaker (p = 0.02 to 0.09), because the rule also gives some random families an effect.
 
 - In the main runs (reconstruction only), ablating the family changes QWK by −0.0560
   in the original SAE and by −0.0001 ± 0.0039 in the retrained SAEs under cosine matching.
@@ -70,12 +72,18 @@ so only the matching rule differs. The attribution column comes from a separate 
 | All reported numbers | `make verify` | terminal | nothing | 1 min, CPU |
 | Transition matrix and other single-dictionary figures | `make figures` | `outputs/figures/` | nothing | 10 s, CPU |
 | Necessity, controls, sufficiency, fidelity | `make reproduce` | `results/predictions/` | A, B, C | GPU |
-| Error-restored effects, attribution effects and overlap (table above) | `python scripts/run_mechanism_checks.py --n-control-seed 10` | `results/mechanism_checks/` | A, B, C | 20 min, M4 |
+| Error-restored effects, attribution effects and overlap (table above) | `make mechanism` | `results/mechanism_checks/`, `results/subspace/` | A, B, C | 20 min, M4 |
 | Selection of the attribution sets | `make attribution` | `results/attribution/` | A, B, C | 2 min per seed, M4 |
+| Sets chosen only for central activation | `make spatial` | `results/seed_replication/denovo_*.json` | A, B, C, D | 7 min, M4 |
 | Retrained SAEs, cosine matching | `make seeds` | `outputs/seed_replication/` | A, B, C, D | 1 h per seed, M4 |
 | Supervised probe | `make probe` | `outputs/probe_baseline/` | A, B, C, D | 5 min, M4 |
 | Matching rules (exploratory) | `make matching` | `results/matching_seed*.json` | A, B, D | 5 min per seed, M4 |
 | KL1/KL2 and KL2/KL3 boundaries (exploratory) | `make boundaries` | `results/grade_boundaries.json` | A, B, D | 5 min, M4 |
+
+In the paper, Table I comes from `make seeds` and `make mechanism`, Table II from
+`make matching`, and Fig. 3 from `make figures`. Fig. 1 is a drawn schematic. Fig. 2
+needs the radiographs (`python scripts/make_paper_figures.py --only exemplars`).
+`configs/paper_sae_stage4.yaml` holds the SAE training settings.
 
 A = grader checkpoint, B = SAE checkpoints, C = cropped radiographs, D = cached
 activations. See [docs/DATA.md](docs/DATA.md) for how to obtain or rebuild them.
@@ -106,6 +114,9 @@ kneexrai-fork/    the grader's model and data-loading code (from Knee-xRAI)
   SAEs, but in seed 3 most changed predictions are not KL0→KL1.
 - The effect rests on few latents. Sparing the three with the highest training
   attribution reduces it from −0.058 to −0.009.
+- The family responds at the joint line, but so do most latents in these
+  joint-centered crops. A label-free spatial score separates the family from other
+  latents only weakly (AUROC 0.61).
 - Keep-only controls vary widely. Five random sets retain a QWK of 0.002, but over
   200 sets the mean is 0.06 and the largest value 0.35, against 0.71 for the
   clinician family.

@@ -7,9 +7,10 @@ TEST_ACTS ?= outputs/probe_baseline/test_stage4.h5
 CONFIG ?= configs/local_mps.yaml
 DEVICE ?= cpu
 SEEDS ?= 1 2 3
+SEED_SAE = outputs/seed_replication/seed$$s/sae_runs/stage4_x8/best.pt
 
 .DEFAULT_GOAL := help
-.PHONY: help install verify demo test figures canonical activations reproduce seeds attribution probe matching boundaries clean
+.PHONY: help install verify demo test figures canonical activations reproduce seeds attribution mechanism spatial probe matching boundaries clean
 
 help:  ## Show this help
 	@grep -E '^[a-z-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-13s %s\n", $$1, $$2}'
@@ -46,9 +47,21 @@ seeds:  ## Retrain SAEs with new seeds and transfer the family by decoder cosine
 	$(PYTHON) scripts/run_seed_replication.py --seeds 1,2,3 --train-acts $(TRAIN_ACTS) \
 	  --ref-sae $(SAE) --feature-groups $(FAMILY) --out-root outputs/seed_replication
 
-attribution:  ## Select and ablate the label-free attribution set of the original SAE
+attribution:  ## Select and ablate the label-free attribution set of every SAE
 	$(PYTHON) scripts/run_attribution_family_test.py --sae $(SAE) \
 	  --feature-groups $(FAMILY) --output results/attribution/attr_seed0.json
+	for s in $(SEEDS); do $(PYTHON) scripts/run_attribution_family_test.py --sae $(SEED_SAE) \
+	  --feature-groups $(FAMILY) --output results/attribution/attr_seed$$s.json || exit 1; done
+
+mechanism:  ## Error-restored effects, behavioral signatures and subspace overlap
+	$(PYTHON) scripts/run_mechanism_checks.py --n-control-seed 10
+	$(PYTHON) scripts/run_principal_angles.py
+
+spatial:  ## Ablate sets chosen only for central activation (seeds 0 and 1)
+	$(PYTHON) scripts/run_denovo_family_test.py --sae $(SAE) --train-acts $(TRAIN_ACTS) \
+	  --n-control 10 --output results/seed_replication/denovo_seed0_n10.json
+	s=1; $(PYTHON) scripts/run_denovo_family_test.py --sae $(SEED_SAE) --train-acts $(TRAIN_ACTS) \
+	  --output results/seed_replication/denovo_seed1.json
 
 probe:  ## Supervised linear-probe baseline
 	$(PYTHON) scripts/run_probe_baseline.py --train-acts $(TRAIN_ACTS) --test-acts $(TEST_ACTS) \

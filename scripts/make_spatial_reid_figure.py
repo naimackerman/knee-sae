@@ -30,6 +30,7 @@ import json
 from pathlib import Path
 
 import numpy as np
+from scipy.stats import rankdata
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -65,6 +66,7 @@ def main():
 
     central = {}
     rowmap = {}  # per-latent 7x7 activation footprint, for the mean heatmaps
+    family_rows = []  # token rows of the family's exemplars, for the Fig. 2 caption
     with open(args.exemplars) as fh:
         for line in fh:
             d = json.loads(line)
@@ -78,6 +80,8 @@ def main():
             if not rws:
                 continue
             rws = np.array(rws); cols = np.array(cols)
+            if fid in js:
+                family_rows.extend(rws.tolist())
             # Normalise WITHOUT an additive epsilon. `wts/(wts.sum()+eps)` leaks
             # activation magnitude into the score: when every exemplar is central
             # the fraction becomes 1-eps/sum, i.e. a monotone function of raw
@@ -98,24 +102,18 @@ def main():
     cw = np.array([central[i] for i in allf])
     isjs = np.array([i in js for i in allf])
 
-    # AUROC via the rank-sum identity (no sklearn dependency).
-    order = np.argsort(np.argsort(cw))
-    auc = (order[isjs].mean() - (isjs.sum() - 1) / 2) / ((~isjs).sum())
-    # NOTE: a "top-102 by score" overlap statistic is NOT reportable here. Once
-    # the epsilon above is removed, ~3,000 latents tie at exactly 1.0 (every
-    # exemplar central), so any top-102 cut is decided by arbitrary tie-breaking
-    # rather than by the score. Random draws from the tie group recover ~2 of the
-    # clinician family. Only the full-distribution statistics below (AUROC and
-    # the mean central weights), which are tie-robust, are meaningful.
-    top = set(np.array(allf)[np.argsort(-cw)[:102]].tolist())
-    ov = len(top & js)
-    exp = 102 * isjs.sum() / len(allf)
+    # Rank-sum AUROC with average ranks for ties. Rounding removes floating-point
+    # noise, which would otherwise order the many latents tied at 1.0.
+    ranks = rankdata(np.round(cw, 12))
+    auc = (ranks[isjs].mean() - (isjs.sum() + 1) / 2) / (~isjs).sum()
+    # About half of all latents tie at 1.0, so a top-102 overlap would depend on
+    # tie-breaking. Only the full-distribution statistics are reported.
 
-    thr = np.unique(cw)[::-1]
+    thr = np.unique(np.round(cw, 12))[::-1]
     P = int(isjs.sum()); Nn = int((~isjs).sum())
     tpr = [0.0]; fpr = [0.0]
     for t in thr:
-        pred = cw >= t
+        pred = np.round(cw, 12) >= t
         tpr.append(float((pred & isjs).sum() / P))
         fpr.append(float((pred & ~isjs).sum() / Nn))
     tpr = np.array(tpr); fpr = np.array(fpr)
@@ -128,10 +126,8 @@ def main():
     stats = dict(grid=G, n_live_with_exemplars=len(allf), n_clinician_js=P,
                  auroc=float(auc), central_weight_js_mean=float(cw[isjs].mean()),
                  central_weight_nonjs_mean=float(cw[~isjs].mean()),
-                 tie_group_at_1p0=int((cw >= 1.0 - 1e-12).sum()),
-                 top102_overlap_NOT_REPORTABLE=int(ov),
-                 top102_overlap_note=("tie-dominated; decided by tie-breaking order, "
-                                      "not by the score -- do not cite"))
+                 family_tokens_within_one_row=float(np.mean(np.abs(np.array(family_rows) - G // 2) <= 1)),
+                 tie_group_at_1p0=int((cw >= 1.0 - 1e-12).sum()))
     out_json.write_text(json.dumps(stats, indent=2) + "\n")
     print("STATS", json.dumps(stats))
 

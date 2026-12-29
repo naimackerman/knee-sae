@@ -183,6 +183,7 @@
   "reference_latent": 6138,
   "cosine": 0.5763518600869154,
   "activation_correlation": 0.1652707338389422,
+  "energy_ratio": 3.7073848247528076,
   "delta_qwk_correlated_pairs_only": -0.055082695857161634,
   "n_correlated_pairs": 56
  }

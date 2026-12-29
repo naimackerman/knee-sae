@@ -27,7 +27,7 @@ def varied_families(energy, size, n, seed):
     return [rng.choice(len(energy), size, replace=False, p=energy / energy.sum()) for _ in range(n)]
 
 
-def hidden_effect(ev, family, cosine, correlation):
+def hidden_effect(ev, family, cosine, correlation, energy, energy_target):
     """The effect of the cosine-matched set once each single latent is spared."""
     targets = match_best(cosine, family)
     spared = [ev.delta_qwk(np.delete(targets, j)) for j in range(len(targets))]
@@ -39,6 +39,7 @@ def hidden_effect(ev, family, cosine, correlation):
         "delta_qwk_all": ev.delta_qwk(targets), "delta_qwk_sparing_one": min(spared),
         "spared_latent": int(worst), "reference_latent": int(source),
         "cosine": cosine[source, worst], "activation_correlation": correlation[source, worst],
+        "energy_ratio": energy_target[worst] / energy[source],
         "delta_qwk_correlated_pairs_only": ev.delta_qwk(agreeing), "n_correlated_pairs": len(agreeing),
     }
 
@@ -93,7 +94,8 @@ def main() -> None:
                        "median_best_correlation": np.median(correlation[family_ix].max(1)),
                        "same_best_target": (cosine[family_ix].argmax(1) == correlation[family_ix].argmax(1)).mean()},
         "benchmark_reference": varied_reference.round(5),
-        "rules": rules, "hidden_effect": hidden_effect(ev, family, cosine, correlation),
+        "rules": rules, "hidden_effect": hidden_effect(ev, family, cosine, correlation, energy,
+                                       study.train_codes(target).mean(0).numpy()),
     })
 
 

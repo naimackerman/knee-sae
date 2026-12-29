@@ -37,7 +37,8 @@ def sufficiency(ev, family, controls):
     baseline = ev.qwk(ev.baseline[False])
     kept = ev.qwk(ev.predict_keep_only(family))
     random = np.array([ev.qwk(ev.predict_keep_only(c)) for c in controls])
-    return {"qwk": kept, "retained": kept / baseline, "random_mean": random.mean(), "random_sd": random.std(ddof=1),
+    return {"qwk": kept, "retained": kept / baseline, "random_mean": random.mean(),
+            "random_median": np.median(random), "random_sd": random.std(ddof=1),
             "random_max": random.max(), "n_random": len(random)}
 
 

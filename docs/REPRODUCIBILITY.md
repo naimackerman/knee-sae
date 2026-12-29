@@ -22,7 +22,7 @@ The exact CUDA and package versions of the published GPU run were not recorded.
 | Control sets | seed 0, 10 sets matched in activation energy |
 | Bootstrap | seed 20260630, 5,000 paired resamples |
 
-`scripts/train_seed_saes.sh` holds the complete SAE training command.
+`configs/paper_sae_stage4.yaml` holds the complete SAE training settings.
 
 ## Sources of variation
 

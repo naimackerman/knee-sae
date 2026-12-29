@@ -1,0 +1,30 @@
+# Settings of the stage-4 SAEs in the paper. Use with scripts/train_sae.py:
+#   python scripts/train_sae.py --config configs/paper_sae_stage4.yaml seed=1
+# The original SAE was trained on CUDA with amp=true, the retrained SAEs on
+# Apple MPS with amp=false. Everything else was identical.
+
+seed: 0
+device: auto
+output_dir: ${oc.env:KNEE_SAE_OUTPUT_DIR,"./outputs"}
+
+sae:
+  hook_name: stage4
+  activation_path: ${oc.env:KNEE_SAE_TRAIN_ACTS,"./outputs/research_runs/cuda_stage4_cached_new/activations/train_convnext_hooks.h5"}
+  expansion_factor: 8        # 6,144 latents
+  latent_dim: null
+  top_k: 64
+  l1_coefficient: 0.0
+  learning_rate: 3.0e-4
+  weight_decay: 0.0
+  batch_size: 16384
+  grad_accum_steps: 1
+  cache_activations: cpu
+  max_steps: 5000
+  max_tokens: null
+  num_workers: 0
+  normalize_decoder: true
+  gradient_clip_norm: 1.0
+  amp: false
+  matmul_precision: high
+  log_every_steps: 250
+  save_every_steps: 1000
