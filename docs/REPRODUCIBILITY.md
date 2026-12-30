@@ -22,10 +22,12 @@ The exact CUDA and package versions of the published GPU run were not recorded.
 | Control sets | seed 0, 10 sets matched in activation energy |
 | Bootstrap | seed 20260630, 5,000 paired resamples |
 
-`configs/paper_sae_stage4.yaml` holds the complete SAE training settings. Before each
-optimizer step, the gradient component parallel to each decoder column is removed,
-because the unit-norm constraint would undo it. Latents that never activate are not
-revived: 651 of the 6,144 latents of the original SAE are inactive on the training images.
+`configs/paper_sae_stage4.yaml` holds the complete SAE training settings.
+Activations are cached in half precision (float16), which changes the family effect
+by less than 0.001. Before each optimizer step, the gradient component parallel to
+each decoder column is removed, because the unit-norm constraint would undo it.
+Latents that never activate are not revived: 651 of the 6,144 latents of the
+original SAE are inactive on the training images.
 
 ## Commands and run times
 

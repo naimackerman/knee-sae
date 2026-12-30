@@ -1,5 +1,3 @@
-"""Activation tensor transforms and HDF5-backed storage."""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -11,74 +9,19 @@ import torch
 from torch.utils.data import Dataset
 
 
-def flatten_activation(activation: torch.Tensor) -> tuple[torch.Tensor, dict[str, int | tuple[int, ...]]]:
-    """Flatten common activation layouts into token rows.
-
-    Returns ``(tokens, metadata)`` where tokens has shape ``(N_tokens, C)``.
-    Supported layouts are ``(B, C, H, W)``, ``(B, T, C)``, and ``(B, C)``.
-    """
-    if activation.ndim == 4:
-        batch, channels, height, width = activation.shape
-        tokens = activation.permute(0, 2, 3, 1).reshape(batch * height * width, channels)
-        return tokens, {
-            "layout": 4,
-            "original_shape": tuple(activation.shape),
-            "batch": int(batch),
-            "channels": int(channels),
-            "height": int(height),
-            "width": int(width),
-            "tokens_per_image": int(height * width),
-        }
-    if activation.ndim == 3:
-        batch, token_count, channels = activation.shape
-        return activation.reshape(batch * token_count, channels), {
-            "layout": 3,
-            "original_shape": tuple(activation.shape),
-            "batch": int(batch),
-            "channels": int(channels),
-            "height": 1,
-            "width": int(token_count),
-            "tokens_per_image": int(token_count),
-        }
-    if activation.ndim == 2:
-        batch, channels = activation.shape
-        return activation, {
-            "layout": 2,
-            "original_shape": tuple(activation.shape),
-            "batch": int(batch),
-            "channels": int(channels),
-            "height": 1,
-            "width": 1,
-            "tokens_per_image": 1,
-        }
-    raise ValueError(f"Unsupported activation shape: {tuple(activation.shape)}")
+def flatten_activation(activation: torch.Tensor) -> tuple[torch.Tensor, tuple[int, ...]]:
+    """``(B, C, H, W)`` to row-major tokens ``(B * H * W, C)``, plus the original shape."""
+    batch, channels, height, width = activation.shape
+    tokens = activation.permute(0, 2, 3, 1).reshape(batch * height * width, channels)
+    return tokens, tuple(activation.shape)
 
 
 def unflatten_activation(tokens: torch.Tensor, original_shape: Sequence[int]) -> torch.Tensor:
-    """Restore flattened token rows to their original activation shape."""
-    shape = tuple(int(dim) for dim in original_shape)
-    if len(shape) == 4:
-        batch, channels, height, width = shape
-        return tokens.reshape(batch, height, width, channels).permute(0, 3, 1, 2).contiguous()
-    if len(shape) == 3:
-        batch, token_count, channels = shape
-        return tokens.reshape(batch, token_count, channels)
-    if len(shape) == 2:
-        return tokens.reshape(shape)
-    raise ValueError(f"Unsupported original shape: {shape}")
-
-
-def _numpy_dtype(dtype_name: str) -> np.dtype:
-    if str(dtype_name).lower() in {"float16", "fp16", "half"}:
-        return np.dtype("float16")
-    if str(dtype_name).lower() in {"float32", "fp32", "single"}:
-        return np.dtype("float32")
-    raise ValueError(f"Unsupported activation storage dtype: {dtype_name}")
+    batch, channels, height, width = original_shape
+    return tokens.reshape(batch, height, width, channels).permute(0, 3, 1, 2).contiguous()
 
 
 class HDF5ActivationWriter:
-    """Append-only HDF5 writer for ConvNeXt spatial activations."""
-
     def __init__(
         self,
         path: str | Path,
@@ -86,19 +29,19 @@ class HDF5ActivationWriter:
         dtype: str = "float16",
         compression: str | None = "gzip",
     ):
-        self.path = Path(path)
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.dtype = _numpy_dtype(dtype)
-        self.hook_names = list(hook_names)
-        self.file = h5py.File(self.path, "w")
+        if dtype not in ("float16", "float32"):
+            raise ValueError(f"unsupported storage dtype: {dtype}")
+        path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self.dtype = np.dtype(dtype)
         self.compression = None if compression in (None, "", "none") else compression
         self.image_count = 0
-        self._token_counts = {name: 0 for name in self.hook_names}
+        self._token_counts = {name: 0 for name in hook_names}
 
-        string_dtype = h5py.string_dtype(encoding="utf-8")
-        self.file.create_dataset("image_ids", shape=(0,), maxshape=(None,), dtype=string_dtype)
-        self.file.create_dataset("image_paths", shape=(0,), maxshape=(None,), dtype=string_dtype)
-        self.file.create_dataset("labels", shape=(0,), maxshape=(None,), dtype="i8")
+        self.file = h5py.File(path, "w")
+        text = h5py.string_dtype(encoding="utf-8")
+        for name, kind in (("image_ids", text), ("image_paths", text), ("labels", "i8")):
+            self.file.create_dataset(name, shape=(0,), maxshape=(None,), dtype=kind)
 
     def close(self) -> None:
         self.file.close()
@@ -116,113 +59,57 @@ class HDF5ActivationWriter:
         labels: np.ndarray,
         activations: dict[str, torch.Tensor],
     ) -> None:
-        """Append one image batch and captured hook activations."""
-        batch_size = len(image_ids)
-        image_start = self.image_count
-        self._append_images(image_ids, image_paths, labels)
-
+        first = self.image_count
+        self.image_count += len(image_ids)
+        for name, values in (
+            ("image_ids", np.asarray(image_ids, dtype=object)),
+            ("image_paths", np.asarray(image_paths, dtype=object)),
+            ("labels", np.asarray(labels, dtype=np.int64)),
+        ):
+            self.file[name].resize((self.image_count,))
+            self.file[name][first:] = values
         for hook_name, activation in activations.items():
-            tokens, meta = flatten_activation(activation.detach().cpu())
-            token_array = tokens.numpy().astype(self.dtype, copy=False)
-            self._append_hook_tokens(hook_name, token_array, meta, image_start, batch_size)
+            self._append_tokens(hook_name, activation.detach().cpu(), first, len(image_ids))
 
-    def _append_images(self, image_ids: Sequence[str], image_paths: Sequence[str], labels: np.ndarray) -> None:
-        next_count = self.image_count + len(image_ids)
-        for dataset_name, values in {
-            "image_ids": np.asarray(image_ids, dtype=object),
-            "image_paths": np.asarray(image_paths, dtype=object),
-            "labels": np.asarray(labels, dtype=np.int64),
-        }.items():
-            dataset = self.file[dataset_name]
-            dataset.resize((next_count,))
-            dataset[self.image_count:next_count] = values
-        self.image_count = next_count
-
-    def _ensure_hook_group(self, hook_name: str, channels: int, meta: dict[str, int | tuple[int, ...]]) -> h5py.Group:
+    def _hook_group(self, hook_name: str, channels: int, height: int, width: int) -> h5py.Group:
         if hook_name in self.file:
             return self.file[hook_name]
-
+        per_image = height * width
         group = self.file.create_group(hook_name)
-        group.attrs["channels"] = int(channels)
-        group.attrs["height"] = int(meta["height"])
-        group.attrs["width"] = int(meta["width"])
-        group.attrs["tokens_per_image"] = int(meta["tokens_per_image"])
-        chunk_rows = max(1, min(8192, int(meta["tokens_per_image"]) * 8))
-        group.create_dataset(
-            "activations",
-            shape=(0, channels),
-            maxshape=(None, channels),
-            chunks=(chunk_rows, channels),
-            dtype=self.dtype,
-            compression=self.compression,
-        )
-        group.create_dataset(
-            "image_index",
-            shape=(0,),
-            maxshape=(None,),
-            chunks=(chunk_rows,),
-            dtype="i4",
-            compression=self.compression,
-        )
-        group.create_dataset(
-            "grid_y",
-            shape=(0,),
-            maxshape=(None,),
-            chunks=(chunk_rows,),
-            dtype="i2",
-            compression=self.compression,
-        )
-        group.create_dataset(
-            "grid_x",
-            shape=(0,),
-            maxshape=(None,),
-            chunks=(chunk_rows,),
-            dtype="i2",
-            compression=self.compression,
-        )
+        group.attrs.update(channels=channels, height=height, width=width, tokens_per_image=per_image)
+        rows = min(8192, per_image * 8)
+        for name, kind, tail in (
+            ("activations", self.dtype, (channels,)),
+            ("image_index", "i4", ()),
+            ("grid_y", "i2", ()),
+            ("grid_x", "i2", ()),
+        ):
+            group.create_dataset(name, shape=(0, *tail), maxshape=(None, *tail), chunks=(rows, *tail),
+                                 dtype=kind, compression=self.compression)
         return group
 
-    def _append_hook_tokens(
-        self,
-        hook_name: str,
-        tokens: np.ndarray,
-        meta: dict[str, int | tuple[int, ...]],
-        image_start: int,
-        batch_size: int,
-    ) -> None:
-        channels = int(meta["channels"])
-        height = int(meta["height"])
-        width = int(meta["width"])
-        tokens_per_image = int(meta["tokens_per_image"])
-        expected_rows = batch_size * tokens_per_image
-        if tokens.shape != (expected_rows, channels):
-            raise ValueError(
-                f"{hook_name} flattened to {tokens.shape}, expected {(expected_rows, channels)}."
-            )
-
-        group = self._ensure_hook_group(hook_name, channels, meta)
+    def _append_tokens(self, hook_name: str, activation: torch.Tensor, first_image: int, images: int) -> None:
+        tokens, (batch, channels, height, width) = flatten_activation(activation)
+        if batch != images:
+            raise ValueError(f"{hook_name} has {batch} activations for {images} images")
+        group = self._hook_group(hook_name, channels, height, width)
         start = self._token_counts[hook_name]
-        stop = start + tokens.shape[0]
-
-        for dataset_name in ("activations", "image_index", "grid_y", "grid_x"):
-            group[dataset_name].resize((stop,) if dataset_name != "activations" else (stop, channels))
-
-        group["activations"][start:stop] = tokens
-        image_indices = np.repeat(
-            np.arange(image_start, image_start + batch_size, dtype=np.int32),
-            tokens_per_image,
-        )
-        group["image_index"][start:stop] = image_indices
-        group["grid_y"][start:stop] = np.tile(np.repeat(np.arange(height, dtype=np.int16), width), batch_size)
-        group["grid_x"][start:stop] = np.tile(np.tile(np.arange(width, dtype=np.int16), height), batch_size)
+        stop = start + len(tokens)
+        grid_y, grid_x = np.divmod(np.arange(height * width), width)
+        for name, values in (
+            ("activations", tokens.numpy().astype(self.dtype, copy=False)),
+            ("image_index", np.repeat(np.arange(first_image, first_image + batch), height * width)),
+            ("grid_y", np.tile(grid_y, batch)),
+            ("grid_x", np.tile(grid_x, batch)),
+        ):
+            group[name].resize(stop, axis=0)
+            group[name][start:stop] = values
         self._token_counts[hook_name] = stop
         group.attrs["token_count"] = stop
         self.file.flush()
 
 
 class HDF5ActivationDataset(Dataset):
-    """Torch Dataset over token rows in an HDF5 activation file."""
-
     def __init__(
         self,
         path: str | Path,
@@ -235,54 +122,35 @@ class HDF5ActivationDataset(Dataset):
         self._file: h5py.File | None = None
         with h5py.File(self.path, "r") as file:
             if hook_name not in file:
-                raise KeyError(f"Hook {hook_name!r} not present in {self.path}.")
-            self.total_tokens = int(file[hook_name]["activations"].shape[0])
-            self.input_dim = int(file[hook_name]["activations"].shape[1])
+                raise KeyError(f"hook {hook_name!r} is not in {self.path}")
+            self.total_tokens, self.input_dim = map(int, file[hook_name]["activations"].shape)
 
+        self.indices = None
         if max_tokens is not None and max_tokens < self.total_tokens:
             rng = np.random.default_rng(seed)
             self.indices = rng.choice(self.total_tokens, size=int(max_tokens), replace=False).astype(np.int64)
-        else:
-            self.indices = None
 
     def __len__(self) -> int:
-        return int(len(self.indices) if self.indices is not None else self.total_tokens)
+        return self.total_tokens if self.indices is None else len(self.indices)
 
     def __getitem__(self, idx: int) -> torch.Tensor:
-        row_idx = int(self.indices[idx]) if self.indices is not None else int(idx)
-        dataset = self._activation_dataset()
-        return torch.from_numpy(dataset[row_idx].astype(np.float32, copy=False))
+        return self.__getitems__([idx])[0]
 
     def __getitems__(self, indices: Sequence[int]) -> list[torch.Tensor]:
-        """Vectorized batch fetch used by modern PyTorch DataLoader versions."""
-        row_indices = np.asarray(
-            [int(self.indices[idx]) if self.indices is not None else int(idx) for idx in indices],
-            dtype=np.int64,
-        )
-        order = np.argsort(row_indices)
-        sorted_rows = row_indices[order]
-        dataset = self._activation_dataset()
-        batch = dataset[sorted_rows].astype(np.float32, copy=False)
-        inverse = np.empty_like(order)
-        inverse[order] = np.arange(order.shape[0])
-        batch = batch[inverse]
-        return [torch.from_numpy(row) for row in batch]
-
-    def _activation_dataset(self):
+        rows = np.asarray(indices, dtype=np.int64)
+        if self.indices is not None:
+            rows = self.indices[rows]
         if self._file is None:
             self._file = h5py.File(self.path, "r")
-        return self._file[self.hook_name]["activations"]
+        # h5py only reads rows in increasing order.
+        order = np.argsort(rows)
+        batch = np.empty((len(rows), self.input_dim), dtype=np.float32)
+        batch[order] = self._file[self.hook_name]["activations"][rows[order]]
+        return list(torch.from_numpy(batch))
 
 
-def iter_activation_chunks(
-    path: str | Path,
-    hook_name: str,
-    chunk_size: int,
-) -> Iterator[tuple[int, np.ndarray]]:
-    """Yield ``(start_index, activation_chunk)`` from an HDF5 activation group."""
-    with h5py.File(Path(path), "r") as file:
+def iter_activation_chunks(path: str | Path, hook_name: str, chunk_size: int) -> Iterator[tuple[int, np.ndarray]]:
+    with h5py.File(path, "r") as file:
         dataset = file[hook_name]["activations"]
-        total = int(dataset.shape[0])
-        for start in range(0, total, chunk_size):
-            stop = min(start + chunk_size, total)
-            yield start, dataset[start:stop].astype(np.float32, copy=False)
+        for start in range(0, len(dataset), chunk_size):
+            yield start, dataset[start:start + chunk_size].astype(np.float32, copy=False)

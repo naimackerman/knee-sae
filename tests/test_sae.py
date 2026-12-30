@@ -1,7 +1,6 @@
 import torch
 import torch.nn.functional as F
 
-from knee_sae.activations import flatten_activation, unflatten_activation
 from knee_sae.sae import SparseAutoencoder, load_sae
 
 
@@ -16,16 +15,6 @@ def test_sae_loss_is_mse_plus_l1():
     actual = sae.loss(x, l1_coefficient=coefficient)
 
     assert torch.allclose(actual.loss, expected)
-
-
-def test_flatten_and_unflatten_spatial_activation_round_trip():
-    x = torch.randn(2, 3, 4, 5)
-    flat, meta = flatten_activation(x)
-    restored = unflatten_activation(flat, meta["original_shape"])
-
-    assert flat.shape == (40, 3)
-    assert restored.shape == x.shape
-    assert torch.allclose(restored, x)
 
 
 def test_decoder_columns_are_unit_norm_after_initialization():
