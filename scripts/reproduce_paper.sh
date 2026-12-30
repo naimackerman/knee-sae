@@ -43,6 +43,7 @@ cd "$REPO_ROOT"
 SAE_STAGE4="${KNEE_SAE_STAGE4_CKPT:-outputs/research_runs/cuda_stage4_cached_new/sae_runs/stage4_x8/best.pt}"
 SAE_STAGE3="${KNEE_SAE_STAGE3_CKPT:-outputs/research_runs/cuda_stage3_cached_new/sae_runs/stage3_x8/best.pt}"
 FEATURE_GROUPS="${KNEE_SAE_FEATURE_GROUPS:-results/feature_groups.json}"
+LATENT_STATS="results/latent_stats.npz"
 CONFIG="${KNEE_SAE_CONFIG:-configs/local_mps.yaml}"
 # The KL grader checkpoint and data root are read by the config from
 # KNEE_SAE_CHECKPOINT / KNEE_SAE_DATA_ROOT (see configs/local_mps.yaml).
@@ -55,7 +56,7 @@ log() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
 
 # ---- preflight: fail early with a clear message if inputs are missing -------
 missing=0
-for f in "$SAE_STAGE4" "$FEATURE_GROUPS" "$CONFIG"; do
+for f in "$SAE_STAGE4" "$FEATURE_GROUPS" "$LATENT_STATS" "$CONFIG"; do
   if [[ ! -e "$f" ]]; then echo "  [missing] $f"; missing=1; fi
 done
 if [[ "$missing" == 1 ]]; then
@@ -81,6 +82,7 @@ for split in test val; do
       --sae-checkpoint "$SAE_STAGE4" \
       --feature-groups "$FEATURE_GROUPS" \
       --stage stage4 --group joint_space_contour \
+      --latent-stats "$LATENT_STATS" \
       --split "$split" --seed "$SEED" --tol-pct 10 \
       --output "$OUT/causal_validation_${split}.json"
   cp "$OUT/causal_validation_${split}.json" "$POD/causal_validation_${split}.json"
@@ -134,6 +136,6 @@ $PY scripts/verify_canonical.py --split both
 # 6. FIGURES
 # =============================================================================
 log "Figures"
-$PY scripts/make_paper_figures.py --only transition necessity sufficiency
+$PY scripts/make_paper_figures.py --only transition
 
 log "DONE -- single-dictionary numbers regenerated and verified."

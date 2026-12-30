@@ -9,7 +9,7 @@ framing.
 
 Example
 -------
-knee-sae-causal \
+python scripts/run_causal_validation.py \
     --sae-checkpoint outputs/research_runs/cuda_stage4_cached_new/sae_runs/stage4_x8/best.pt \
     --feature-groups results/feature_groups.json \
     --stage stage4 --group joint_space_contour \
@@ -62,7 +62,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument(
         "--latent-stats",
         required=True,
-        help="npz with freq/mean_mag_all/mean_active (from knee-sae-latent-stats).",
+        help="npz with freq/mean_mag_all/mean_active (from compute_latent_energy_stats.py).",
     )
     p.add_argument("--split", default="test")
     p.add_argument("--max-images", type=int, default=None)

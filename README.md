@@ -67,7 +67,7 @@ al., CC BY 4.0), then run:
 make crops INPUT=/path/to/KneeXrayData/ClsKLData/kneeKL224   # crop the X-rays
 make models        # download the trained models from Zenodo (244 MB)
 make activations   # cache the model activations
-make experiments   # rerun everything (about 1.5 h on an Apple M4)
+make experiments   # rerun everything (about 1.1 h on an Apple M4)
 ```
 
 To rerun one part of the paper:
@@ -75,9 +75,9 @@ To rerun one part of the paper:
 | Paper | Command |
 |---|---|
 | Necessity, sufficiency, Fig. 3 | `make reproduce` |
-| Table I | `make seeds attribution mechanism` |
+| Table I | `make seeds attribution` |
 | Table II | `make matching` |
-| Higher grade boundaries | `make boundaries` |
+| Higher grade boundaries | `make attribution` |
 | Supervised probe | `make probe` |
 | Spatial checks | `make spatial` |
 

@@ -1,1 +1,1 @@
-"""Importable command modules used by the Knee-SAE console scripts."""
+"""Importable command modules shared by the experiment scripts."""

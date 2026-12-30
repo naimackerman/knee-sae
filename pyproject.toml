@@ -34,18 +34,6 @@ dev = [
   "build>=1.0.0",
 ]
 
-[project.scripts]
-knee-sae-annotate = "knee_sae.cli:create_feature_annotation_table"
-knee-sae-ablate = "knee_sae.cli:evaluate_feature_ablation"
-knee-sae-exemplars = "knee_sae.cli:export_feature_exemplars"
-knee-sae-extract = "knee_sae.cli:extract_activations"
-knee-sae-loss-recovery = "knee_sae.cli:evaluate_loss_recovery"
-knee-sae-pipeline = "knee_sae.cli:run_research_pipeline"
-knee-sae-render-sheets = "knee_sae.cli:render_feature_contact_sheets"
-knee-sae-train = "knee_sae.cli:train_sae"
-knee-sae-latent-stats = "knee_sae.cli:compute_latent_energy_stats"
-knee-sae-causal = "knee_sae.cli:run_causal_validation"
-
 [tool.setuptools]
 package-dir = { "knee_sae" = "src/knee_sae", "scripts" = "scripts" }
 packages = ["knee_sae", "scripts"]

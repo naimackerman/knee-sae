@@ -11,7 +11,7 @@ token matrix in memory.
 
 Example
 -------
-knee-sae-latent-stats \
+python scripts/compute_latent_energy_stats.py \
     --sae-checkpoint outputs/research_runs/cuda_stage4_cached_new/sae_runs/stage4_x8/best.pt \
     --activations outputs/research_runs/cuda_stage4_cached_new/activations/train_convnext_hooks.h5 \
     --dataset stage4/activations \

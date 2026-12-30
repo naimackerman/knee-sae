@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Label-independent family selection by attribution to the KL0/KL1 decision.
 
+Superseded by study_attribution.py: the images are sorted by grade, so the first
+2,000 used here are all KL0.
+
 This is the test that both open threats reduce to.
 
 Threat 1 (circularity): the paper's family was chosen by clinician

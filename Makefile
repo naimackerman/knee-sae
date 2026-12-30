@@ -11,13 +11,14 @@ DEVICE ?= cpu
 SEEDS ?= 1 2 3
 INPUT ?= KneeXrayData/ClsKLData/kneeKL224
 EXEMPLARS ?= outputs/exemplars/stage4_top16.jsonl
+SHEETS ?= outputs/contact_sheets
 SEED_SAE = outputs/seed_replication/seed$$s/sae_runs/stage4_x8/best.pt
 
 .DEFAULT_GOAL := help
-.PHONY: help install verify demo test figures canonical crops models activations experiments reproduce seeds attribution mechanism spatial probe matching boundaries clean
+.PHONY: help install verify demo test figures canonical crops models activations experiments reproduce seeds attribution mechanism spatial probe matching attribution-kl0 exemplars exemplar-figure sheets latent-stats clean
 
 help:  ## Show this help
-	@grep -E '^[a-z-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-13s %s\n", $$1, $$2}'
+	@grep -E '^[a-z0-9-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-15s %s\n", $$1, $$2}'
 
 install:  ## Install the package with test dependencies
 	$(PYTHON) -m pip install -e ".[dev]"
@@ -33,8 +34,8 @@ demo:  ## Train, match and ablate small SAEs on synthetic data (10 s, CPU)
 test:  ## Run the unit tests
 	$(PYTHON) -m pytest
 
-figures:  ## Draw the result figures from stored results
-	$(PYTHON) scripts/make_paper_figures.py --only transition necessity sufficiency
+figures:  ## Draw Fig. 3 and the README figure from stored results
+	$(PYTHON) scripts/make_paper_figures.py --only transition
 	$(PYTHON) scripts/make_readme_figure.py
 
 canonical:  ## Rebuild canonical_numbers.json from results/predictions
@@ -43,7 +44,7 @@ canonical:  ## Rebuild canonical_numbers.json from results/predictions
 # --- Need the data and model files listed in docs/DATA.md ---
 # Order: make crops, make models, make activations, make experiments.
 # The experiments write to results/. To return to the published values: git restore results canonical_numbers.json
-experiments: reproduce seeds attribution mechanism spatial probe matching boundaries  ## Rerun every experiment of the paper, in order
+experiments: reproduce seeds attribution mechanism spatial probe matching  ## Rerun every experiment of the paper, in order
 
 crops:  ## Crop the radiographs; set INPUT to the kneeKL224 folder of the Mendeley dataset
 	$(PYTHON) scripts/crop_radiographs.py --input $(INPUT)
@@ -55,7 +56,7 @@ activations:  ## Cache stage-4 activations of the training and test images
 	$(PYTHON) scripts/extract_activations.py --config $(CONFIG) --split train --hooks stage4 --output $(TRAIN_ACTS)
 	$(PYTHON) scripts/extract_activations.py --config $(CONFIG) --split test --hooks stage4 --output $(TEST_ACTS)
 
-reproduce:  ## Rerun the single-dictionary experiments and fidelity checks (GPU)
+reproduce:  ## Rerun the single-dictionary experiments and fidelity checks
 	bash scripts/reproduce_paper.sh
 
 seeds:  ## Cosine matching in seeds 1-3 (trains an SAE only if its file is missing)
@@ -63,19 +64,15 @@ seeds:  ## Cosine matching in seeds 1-3 (trains an SAE only if its file is missi
 	  --ref-sae $(SAE) --feature-groups $(FAMILY) --n-control 3 \
 	  --output results/seed_replication/seed_replication.json
 
-attribution:  ## Select and ablate the label-free attribution set of every SAE
-	$(PYTHON) scripts/run_attribution_family_test.py --sae $(SAE) \
-	  --feature-groups $(FAMILY) --output results/attribution/attr_seed0.json
-	for s in $(SEEDS); do $(PYTHON) scripts/run_attribution_family_test.py --sae $(SEED_SAE) \
-	  --feature-groups $(FAMILY) --output results/attribution/attr_seed$$s.json || exit 1; done
+attribution:  ## Label-free attribution sets for every margin, and the expected-grade check
+	$(PYTHON) scripts/study_attribution.py --device $(DEVICE)
+	$(PYTHON) scripts/study_expected_grade.py --device $(DEVICE)
 
 mechanism:  ## Error-restored effects, behavioral signatures and subspace overlap
 	$(PYTHON) scripts/run_mechanism_checks.py --n-control-seed 10
 	$(PYTHON) scripts/run_principal_angles.py
 
-spatial:  ## Spatial score, energy matching, and sets chosen for central activation
-	$(PYTHON) scripts/export_feature_exemplars.py --config $(CONFIG) --sae-checkpoint $(SAE) \
-	  --activation-path $(TRAIN_ACTS) --output $(EXEMPLARS)
+spatial: exemplars  ## Spatial score, energy matching, and sets chosen for central activation
 	$(PYTHON) scripts/make_spatial_reid_figure.py --exemplars $(EXEMPLARS) --out outputs/figures/spatial_reid.png
 	cp outputs/figures/spatial_reid.json results/spatial_reid.json
 	$(PYTHON) scripts/compute_energy_ks.py
@@ -96,8 +93,29 @@ matching:  ## Matching rules, 200 random sets, few-latent check (exploratory)
 	$(PYTHON) scripts/study_original_dictionary.py --device $(DEVICE)
 	for s in $(SEEDS); do $(PYTHON) scripts/study_matching_rules.py --seed $$s --device $(DEVICE) || exit 1; done
 
-boundaries:  ## Test the other KL grade boundaries (exploratory)
+attribution-kl0:  ## Superseded attribution sets, selected on KL0 images only
+	$(PYTHON) scripts/run_attribution_family_test.py --sae $(SAE) \
+	  --feature-groups $(FAMILY) --output results/attribution/attr_seed0.json
+	for s in $(SEEDS); do $(PYTHON) scripts/run_attribution_family_test.py --sae $(SEED_SAE) \
+	  --feature-groups $(FAMILY) --output results/attribution/attr_seed$$s.json || exit 1; done
 	$(PYTHON) scripts/study_grade_boundaries.py --device $(DEVICE)
+
+exemplars:  ## Find the 16 strongest training tokens of every latent
+	$(PYTHON) scripts/export_feature_exemplars.py --config $(CONFIG) --sae-checkpoint $(SAE) \
+	  --activation-path $(TRAIN_ACTS) --output $(EXEMPLARS)
+
+exemplar-figure: exemplars  ## Draw Fig. 2
+	$(PYTHON) scripts/make_paper_figures.py --only exemplars
+
+sheets: exemplars  ## Contact sheets of the 512 latents and an empty annotation table, as given to the surgeon
+	$(PYTHON) scripts/render_feature_contact_sheets.py --exemplar-jsonl $(EXEMPLARS) --output-dir $(SHEETS) \
+	  --sort-by max-activation --max-features 512 --max-examples 8 \
+	  --tile-mode full-inset --inset-size 128 --example-selection side-balanced
+	$(PYTHON) scripts/create_feature_annotation_table.py --manifest $(SHEETS)/manifest.json
+
+latent-stats:  ## Recompute the activation energy of every latent (results/latent_stats.npz)
+	$(PYTHON) scripts/compute_latent_energy_stats.py --sae-checkpoint $(SAE) \
+	  --activations $(TRAIN_ACTS) --dataset stage4/activations --output results/latent_stats.npz
 
 clean:  ## Remove Python caches
 	find . -type d -name __pycache__ -prune -exec rm -rf {} +

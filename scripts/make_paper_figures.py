@@ -8,16 +8,12 @@ value it plots so a reader can compare the figures against the JSONs.
 Figures produced
 ----------------
 fig_exemplars.png         Feature exemplars, one row per KL grade (5 x 4 knees)
-fig_necessity.png         Ablation effect vs energy-matched controls
-fig_sufficiency.png       Keep-only-family vs keep-only-random
 fig_transition_matrix.png Ablation grade-transition matrix
-fig_seed_forest.png       Cross-seed transfer vs label-free attribution recovery
-fig_transfer.png          Latent-level vs subspace-level survival of retraining
 
 Usage
 -----
     python scripts/make_paper_figures.py                     # all figures
-    python scripts/make_paper_figures.py --only exemplars transfer
+    python scripts/make_paper_figures.py --only transition
     python scripts/make_paper_figures.py --out-dir /tmp/figs
 
 Exemplar rendering deliberately differs from
@@ -49,19 +45,12 @@ from matplotlib.patches import Rectangle
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
-RUN = "outputs/research_runs/cuda_stage4_cached_new"
-SAE_CKPT = f"{RUN}/sae_runs/stage4_x8/best.pt"
-EXEMPLAR_JSONL = f"{RUN}/exemplars/stage4_all_features_topk16.jsonl"
+EXEMPLAR_JSONL = "outputs/exemplars/stage4_top16.jsonl"  # written by `make exemplars`
 FEATURE_GROUPS = "results/feature_groups.json"
 ENERGY_NPZ = "results/latent_stats.npz"
 IMAGE_ROOT = "kneexrai-fork/KneeXrayData/ClsKLData/kneeKL224_jsn_crop"
 
 CAUSAL_TEST = "results/predictions/causal_validation_test.json"
-NECESSITY_CI = "results/predictions/necessity_ci_test.json"
-SEED_REPLICATION = "results/seed_replication/seed_replication.json"
-ATTRIBUTION_GLOB = "results/attribution/attr_seed{seed}.json"
-PRINCIPAL_ANGLES = "results/subspace/principal_angles.json"
-LATENT_MATCH_NULL = "results/subspace/latent_match_null.json"
 
 STAGE = "stage4"
 FAMILY = "joint_space_contour"
@@ -98,11 +87,7 @@ N_EXEMPLAR_PANELS = 4
 
 # Palette: the target family is the only thing that gets colour.
 C_FAMILY = "#c0392b"   # same red as the earlier figure set
-C_ATTRIB = "#2166ac"
-C_CONTROL = "#9e9e9e"
-C_BAND = "#d9d9d9"
 C_TEXT = "#1a1a1a"
-C_REF = "#6a6a6a"
 
 
 def apply_style() -> None:
@@ -385,132 +370,6 @@ def render_exemplars(root: Path, out_dir: Path) -> Path:
 
 
 # --------------------------------------------------------------------------
-# Figure 2 and 3: necessity, sufficiency
-# --------------------------------------------------------------------------
-
-
-def _necessity_inputs(root: Path) -> dict:
-    cv = load_json(root, CAUSAL_TEST)
-    ci = load_json(root, NECESSITY_CI)
-    return {
-        "target": float(cv["necessity"]["delta"]),
-        "ctrl": np.asarray(cv["control"]["control_deltas"], dtype=float),
-        "ctrl_mean": float(cv["control"]["control_mean"]),
-        "ctrl_sd": float(cv["control"]["control_sd"]),
-        "lo": float(ci["qwk_ci_low"]),
-        "hi": float(ci["qwk_ci_high"]),
-        "n_ctrl": int(cv["meta"]["n_control"]),
-        "resamples": int(ci["bootstrap_samples"]),
-        "boot_seed": int(ci["seed"]),
-    }
-
-
-def render_necessity(root: Path, out_dir: Path) -> Path:
-    d = _necessity_inputs(root)
-    target, ctrl = d["target"], d["ctrl"]
-    lo, hi, cm, cs = d["lo"], d["hi"], d["ctrl_mean"], d["ctrl_sd"]
-
-    print(f"  necessity  dQWK={target:+.4f} CI=[{lo:+.4f}, {hi:+.4f}] "
-          f"({d['resamples']} resamples, seed {d['boot_seed']})")
-    print(f"  controls   n={d['n_ctrl']} mean={cm:+.4f} sd={cs:.4f} "
-          f"range=[{ctrl.min():+.4f}, {ctrl.max():+.4f}]")
-
-    fig, ax = plt.subplots(figsize=(3.5, 2.75))
-    ax.axvspan(cm - 2 * cs, cm + 2 * cs, color=C_BAND, zorder=0)
-    ax.axvline(0.0, color=C_REF, lw=0.7, ls=":", zorder=1)
-
-    rng = np.random.default_rng(0)
-    jitter = rng.uniform(-0.16, 0.16, size=ctrl.size)
-    ax.scatter(ctrl, np.full(ctrl.size, 1.0) + jitter, s=13,
-               facecolor="white", edgecolor=C_CONTROL, linewidth=0.7, zorder=3)
-    ax.errorbar([target], [0.0],
-                xerr=[[target - lo], [hi - target]],
-                fmt="o", color=C_FAMILY, markersize=6, capsize=3,
-                elinewidth=1.2, capthick=1.2, zorder=4)
-    ax.annotate(f"{target:+.4f}", xy=(target, 0.0), xytext=(target, -0.36),
-                ha="center", va="center", fontsize=7.4, color=C_FAMILY,
-                fontweight="bold")
-
-    ax.set_yticks([0.0, 1.0])
-    ax.set_yticklabels(["joint-space\nfamily", "matched\ncontrols"])
-    ax.set_ylim(1.7, -1.65)
-    ax.set_xlim(min(lo, ctrl.min()) - 0.010, max(ctrl.max(), 0.0) + 0.006)
-    ax.set_xlabel(r"$\Delta$QWK from ablating 102 latents"
-                  "\n" r"$\leftarrow$ stronger causal effect")
-    ax.tick_params(axis="y", length=0)
-
-    from matplotlib.lines import Line2D
-    handles = [
-        Line2D([], [], marker="o", color=C_FAMILY, ls="-", markersize=6,
-               label="point estimate, 95% bootstrap CI"),
-        Line2D([], [], marker="o", color=C_CONTROL, ls="none", markersize=5,
-               markerfacecolor="white",
-               label=f"one energy-matched control set ({d['n_ctrl']} total)"),
-        Rectangle((0, 0), 1, 1, facecolor=C_BAND,
-                  label=r"control mean $\pm2$ sd"),
-    ]
-    ax.legend(handles=handles, loc="upper right", ncol=1, frameon=False,
-              fontsize=6.9, handletextpad=0.6, borderaxespad=0.3)
-    fig.subplots_adjust(bottom=0.28, top=0.97, left=0.215, right=0.975)
-
-    path = out_dir / "fig_necessity.png"
-    fig.savefig(path)
-    plt.close(fig)
-    return path
-
-
-def render_sufficiency(root: Path, out_dir: Path) -> Path:
-    cv = load_json(root, CAUSAL_TEST)
-    baseline = float(cv["baseline"]["qwk"])
-    keep_t = float(cv["sufficiency"]["keep_target_qwk"])
-    keep_r_mean = float(cv["sufficiency"]["keep_random_mean_qwk"])
-    keep_r_sd = float(cv["sufficiency"]["keep_random_sd_qwk"])
-    n_suff = int(cv["meta"]["n_random_suff"])
-
-    print(f"  sufficiency keep-family={keep_t:.4f} "
-          f"({100 * keep_t / baseline:.1f}% of baseline) "
-          f"keep-random={keep_r_mean:.4f}+-{keep_r_sd:.4f} (n={n_suff}) "
-          f"baseline={baseline:.4f}")
-
-    fig, ax = plt.subplots(figsize=(3.3, 2.70))
-    ax.axhline(baseline, color=C_REF, lw=0.9, ls="--", zorder=1)
-    ax.bar([0], [keep_t], width=0.5, color=C_FAMILY, zorder=2)
-    ax.bar([1], [keep_r_mean], width=0.5, color=C_CONTROL, zorder=2)
-    ax.errorbar([1], [keep_r_mean], yerr=[2 * keep_r_sd], fmt="none",
-                ecolor="#555555", elinewidth=1.0, capsize=3, capthick=1.0,
-                zorder=3)
-    ax.text(0, keep_t + 0.020, f"{keep_t:.3f}", ha="center", fontsize=7.4,
-            color=C_FAMILY, fontweight="bold")
-    ax.text(1, keep_r_mean + 2 * keep_r_sd + 0.020, f"{keep_r_mean:.3f}",
-            ha="center", fontsize=7.4, color="#555555")
-
-    ax.set_xticks([0, 1])
-    ax.set_xticklabels(["joint-space", "matched\nrandom"])
-    ax.set_xlim(-0.55, 1.55)
-    ax.set_ylim(0, baseline * 1.62)
-    ax.set_ylabel("QWK, all other latents zeroed")
-
-    from matplotlib.lines import Line2D
-    handles = [
-        Rectangle((0, 0), 1, 1, facecolor=C_FAMILY,
-                  label="keep the 102 joint-space latents"),
-        Rectangle((0, 0), 1, 1, facecolor=C_CONTROL,
-                  label=f"keep 102 matched random latents"
-                        f"\n(mean $\\pm2$ sd, n={n_suff})"),
-        Line2D([], [], color=C_REF, ls="--", lw=0.9,
-               label=f"all 6144 latents kept ({baseline:.3f})"),
-    ]
-    ax.legend(handles=handles, loc="upper right", ncol=1, frameon=False,
-              fontsize=6.9, handletextpad=0.6, borderaxespad=0.3)
-    fig.subplots_adjust(bottom=0.14, top=0.97, left=0.165, right=0.975)
-
-    path = out_dir / "fig_sufficiency.png"
-    fig.savefig(path)
-    plt.close(fig)
-    return path
-
-
-# --------------------------------------------------------------------------
 # Figure 4: grade-transition matrix
 # --------------------------------------------------------------------------
 
@@ -575,304 +434,12 @@ def render_transition_matrix(root: Path, out_dir: Path) -> Path:
 
 
 # --------------------------------------------------------------------------
-# Figure 5: cross-seed forest
-# --------------------------------------------------------------------------
-
-
-def render_seed_forest(root: Path, out_dir: Path) -> Path:
-    cv = load_json(root, CAUSAL_TEST)
-    ci = load_json(root, NECESSITY_CI)
-    sr = load_json(root, SEED_REPLICATION)
-
-    rows: list[dict] = []
-    rows.append({
-        "label": "seed 0 (reference)",
-        "delta": float(cv["necessity"]["delta"]),
-        "lo": float(ci["qwk_ci_low"]),
-        "hi": float(ci["qwk_ci_high"]),
-        "cmean": float(cv["control"]["control_mean"]),
-        "csd": float(cv["control"]["control_sd"]),
-        "nctrl": int(cv["meta"]["n_control"]),
-        "group": "clinician",
-        "color": C_FAMILY,
-    })
-    for entry in sr["per_seed"]:
-        cd = np.asarray(entry["control_deltas"], dtype=float)
-        rows.append({
-            "label": f"seed {entry['seed']}",
-            "delta": float(entry["delta_qwk"]),
-            "lo": None, "hi": None,
-            "cmean": float(entry["control_mean"]),
-            "csd": float(entry["control_sd"]),
-            "nctrl": int(cd.size),
-            "group": "transfer",
-            "color": C_FAMILY,
-        })
-    for seed in (0, 1, 2, 3):
-        path = root / ATTRIBUTION_GLOB.format(seed=seed)
-        if not path.exists():
-            continue
-        a = json.loads(path.read_text())
-        cd = np.asarray(a["control_deltas"], dtype=float)
-        rows.append({
-            "label": f"seed {seed}" + (" (reference)" if seed == 0 else ""),
-            "delta": float(a["delta_qwk"]),
-            "lo": None, "hi": None,
-            "cmean": float(a["control_mean"]),
-            "csd": float(a["control_sd"]),
-            "nctrl": int(cd.size),
-            "group": "attrib",
-            "color": C_ATTRIB,
-        })
-
-    headers = {
-        "clinician": "Clinician-labelled family, dictionary it was found in",
-        "transfer": "Same family transferred to a fresh dictionary",
-        "attrib": "Label-free attribution-selected family, per dictionary",
-    }
-    groups = [g for g in ("clinician", "transfer", "attrib")
-              if any(r["group"] == g for r in rows)]
-    blocks = {g: [r for r in rows if r["group"] == g] for g in groups}
-
-    for row in rows:
-        print(f"  {row['group']:<9} {row['label']:<20} "
-              f"dQWK={row['delta']:+.4f} "
-              f"control mean={row['cmean']:+.4f} sd={row['csd']:.4f} "
-              f"(n={row['nctrl']})")
-
-    xmin = min(min(r["delta"] for r in rows),
-               min(r["lo"] for r in rows if r["lo"] is not None)) - 0.010
-    xmax = max(max(r["delta"] for r in rows),
-               max(r["cmean"] + 2 * r["csd"] for r in rows)) + 0.006
-
-    counts = [len(blocks[g]) for g in groups]
-    fig, axes = plt.subplots(
-        len(groups), 1, sharex=True,
-        figsize=(6.4, 0.40 * sum(counts) + 2.10),
-        gridspec_kw={"height_ratios": counts, "hspace": 0.55},
-    )
-    axes = np.atleast_1d(axes)
-
-    # Group membership is carried by the per-axes titles and the y tick labels,
-    # both of which sit outside the data area; nothing is drawn inside.
-    for ax, g in zip(axes, groups):
-        block = blocks[g]
-        ax.axvline(0.0, color=C_REF, lw=0.7, ls=":", zorder=1)
-        for y, row in enumerate(block):
-            ax.add_patch(Rectangle(
-                (row["cmean"] - 2 * row["csd"], y - 0.26),
-                4 * row["csd"], 0.52,
-                facecolor=C_BAND, edgecolor="none", zorder=2,
-            ))
-            if row["lo"] is not None:
-                ax.errorbar(
-                    [row["delta"]], [y],
-                    xerr=[[row["delta"] - row["lo"]], [row["hi"] - row["delta"]]],
-                    fmt="none", ecolor=row["color"], elinewidth=1.2,
-                    capsize=3, capthick=1.2, zorder=4,
-                )
-            ax.plot([row["delta"]], [y], "o", color=row["color"],
-                    markersize=5.5, zorder=5)
-        ax.set_yticks(range(len(block)))
-        ax.set_yticklabels([r["label"] for r in block])
-        ax.set_ylim(len(block) - 0.5, -0.5)
-        ax.set_xlim(xmin, xmax)
-        ax.set_title(headers[g], loc="left", fontsize=7.4, fontweight="bold",
-                     pad=3.0)
-        ax.tick_params(axis="y", length=0)
-
-    axes[-1].set_xlabel(r"$\Delta$QWK from ablating 102 latents"
-                        "\n" r"$\leftarrow$ stronger causal effect")
-
-    from matplotlib.lines import Line2D
-    fig.legend(
-        handles=[
-            Line2D([], [], marker="o", color=C_FAMILY, ls="none",
-                   markersize=5.5, label="clinician-labelled family"),
-            Line2D([], [], marker="o", color=C_ATTRIB, ls="none",
-                   markersize=5.5, label="attribution-selected family"),
-            Line2D([], [], marker="|", color=C_FAMILY, ls="none",
-                   markersize=8, label="95% bootstrap CI (reference row only)"),
-            Rectangle((0, 0), 1, 1, facecolor=C_BAND,
-                      label=r"per-dictionary control $\pm2$ sd"),
-        ],
-        loc="upper right", bbox_to_anchor=(0.988, 0.998), ncol=2,
-        frameon=False, fontsize=7.0,
-    )
-    fig.subplots_adjust(bottom=0.115, top=0.885, left=0.215, right=0.985)
-    path = out_dir / "fig_seed_forest.png"
-    fig.savefig(path)
-    plt.close(fig)
-    return path
-
-
-# --------------------------------------------------------------------------
-# Figure 6: latent-level vs subspace-level survival of retraining
-# --------------------------------------------------------------------------
-
-
-def _decoder_matrix(root: Path) -> np.ndarray:
-    import torch
-
-    obj = torch.load(root / SAE_CKPT, map_location="cpu", weights_only=False)
-    state = obj.get("model_state_dict", obj) if isinstance(obj, dict) else obj
-    for key in ("decoder.weight", "W_dec", "decoder.linear.weight", "dec.weight"):
-        if key in state:
-            W = state[key].detach().cpu().numpy().astype(np.float64)
-            break
-    else:
-        raise SystemExit(f"no decoder weight in checkpoint; keys={list(state)[:20]}")
-    # Want (activation_dim, latent_dim).
-    return W if W.shape[0] < W.shape[1] else W.T
-
-
-def _cumulative_spectrum(M: np.ndarray) -> np.ndarray:
-    s = np.linalg.svd(M, compute_uv=False)
-    e = s ** 2
-    return np.cumsum(e) / e.sum()
-
-
-def _rank_at(cum: np.ndarray, frac: float) -> int:
-    return int(np.searchsorted(cum, frac) + 1)
-
-
-def report_geometry(root: Path, draws: int = 50) -> None:
-    """Print the decoder-subspace effective ranks quoted in the Results text.
-
-    These numbers are reported in prose rather than plotted: a cumulative
-    spectrum reads as a claim about eigenvalue decay, when the point being made
-    is only that the family's directions are not concentrated in a few of them.
-    """
-    ids = family_ids(root)
-    W = _decoder_matrix(root)
-    d = W.shape[0]
-    cols = W[:, ids]
-    r_raw = _rank_at(_cumulative_spectrum(cols), 0.90)
-    r_unit = _rank_at(
-        _cumulative_spectrum(cols / np.linalg.norm(cols, axis=0, keepdims=True)), 0.90
-    )
-    rng = np.random.default_rng(0)
-    iso = np.zeros((draws, len(ids)))
-    for t in range(draws):
-        G = rng.standard_normal((d, len(ids)))
-        G /= np.linalg.norm(G, axis=0, keepdims=True)
-        iso[t] = _cumulative_spectrum(G)
-    r_iso = _rank_at(iso.mean(axis=0), 0.90)
-    print(f"  decoder {W.shape}, family {len(ids)} columns, activation dim {d}")
-    print(f"  90% effective rank: raw={r_raw}  unit-normalized={r_unit}  "
-          f"isotropic reference={r_iso} (mean of {draws} draws)")
-
-
-def render_transfer(root: Path, out_dir: Path) -> Path:
-    """Latent-level vs subspace-level survival of SAE retraining.
-
-    Panel A asks whether an individual joint-space latent reappears in a
-    dictionary trained from a different seed (best-match cosine, against a
-    non-family energy-matched null). Panel B asks the same question of the
-    102-dimensional subspace they span (mean squared cosine of principal
-    angles, against the selection null). The contrast is the point: the
-    parameterization is seed-dependent, the subspace much less so.
-    """
-    lm = load_json(root, LATENT_MATCH_NULL)
-    pa = load_json(root, PRINCIPAL_ANGLES)
-    seeds = sorted(lm["per_seed"], key=int)
-
-    obs = np.concatenate([np.asarray(lm["per_seed"][s]["observed_all"])
-                          for s in seeds])
-    nul = np.concatenate([np.asarray(lm["per_seed"][s]["energy_matched_all"])
-                          for s in seeds])
-    for s in seeds:
-        e = lm["per_seed"][s]
-        print(f"  seed {s}: best-match cosine median observed="
-              f"{e['observed_median']:.3f}  energy-matched null="
-              f"{e['energy_matched_median']:.3f}  random null="
-              f"{e['random_median']:.3f}")
-    print(f"  pooled: observed n={obs.size} median={np.median(obs):.3f} "
-          f"frac>=0.7={np.mean(obs >= 0.7):.3f} | "
-          f"null n={nul.size} median={np.median(nul):.3f} "
-          f"frac>=0.7={np.mean(nul >= 0.7):.3f} "
-          f"({lm['meta']['n_draws']} draws of {lm['meta']['family_size']})")
-
-    obs_c2 = [float(pa["per_seed"][s]["mean_cos2"]) for s in seeds]
-    nul_m = [float(pa["per_seed"][s]["selection_null"]["mean"]) for s in seeds]
-    nul_s = [float(pa["per_seed"][s]["selection_null"]["sd"]) for s in seeds]
-    for s, o, m, sd in zip(seeds, obs_c2, nul_m, nul_s):
-        print(f"  seed {s}: mean cos^2={o:.4f}  selection null={m:.4f}+-{sd:.4f}  "
-              f"z={float(pa['per_seed'][s]['selection_null']['z']):+.2f}")
-    report_geometry(root)
-
-    fig, (axA, axB) = plt.subplots(1, 2, figsize=(7.0, 2.6))
-
-    bins = np.linspace(0, 1, 41)
-    axA.hist(nul, bins=bins, density=True, color=C_BAND, zorder=1)
-    axA.hist(obs, bins=bins, density=True, histtype="step", color=C_FAMILY,
-             lw=1.5, zorder=3)
-    axA.axvline(np.median(nul), color="#777777", ls="--", lw=0.9, zorder=2)
-    axA.axvline(np.median(obs), color=C_FAMILY, ls="--", lw=0.9, zorder=4)
-    axA.set_xlim(0, 1)
-    # Headroom so the upper-right legend clears the densities.
-    axA.set_ylim(0, axA.get_ylim()[1] * 1.55)
-    axA.set_xlabel("best-match cosine to a re-trained dictionary\n"
-                   r"1.0 $=$ the same direction was re-learned")
-    axA.set_ylabel("density")
-    axA.set_title("A  Do individual latents survive?", loc="left",
-                  fontweight="bold")
-
-    from matplotlib.lines import Line2D
-    axA.legend(
-        handles=[
-            Line2D([], [], color=C_FAMILY, lw=1.5,
-                   label=f"joint-space latents (n={obs.size})"),
-            Rectangle((0, 0), 1, 1, facecolor=C_BAND,
-                      label=f"energy-matched non-family (n={nul.size})"),
-            Line2D([], [], color="#777777", ls="--", lw=0.9, label="median"),
-        ],
-        loc="upper right", fontsize=6.6, frameon=False, handletextpad=0.6,
-    )
-
-    xs = np.arange(len(seeds))
-    axB.bar(xs - 0.18, obs_c2, width=0.34, color=C_FAMILY, zorder=2)
-    axB.bar(xs + 0.18, nul_m, width=0.34, color=C_CONTROL, zorder=2)
-    axB.errorbar(xs + 0.18, nul_m, yerr=[2 * s for s in nul_s], fmt="none",
-                 ecolor="#555555", elinewidth=1.0, capsize=3, capthick=1.0,
-                 zorder=3)
-    axB.axhline(1.0, color=C_REF, lw=0.7, ls=":", zorder=1)
-    axB.set_xticks(xs, [f"seed {s}" for s in seeds])
-    axB.set_ylabel(r"mean $\cos^{2}$ of principal angles")
-    axB.set_ylim(0, 1.42)
-    axB.set_title("B  Does the subspace they span survive?", loc="left",
-                  fontweight="bold")
-    axB.legend(
-        handles=[
-            Rectangle((0, 0), 1, 1, facecolor=C_FAMILY,
-                      label="matched joint-space subspace"),
-            Rectangle((0, 0), 1, 1, facecolor=C_CONTROL,
-                      label=r"selection null (mean $\pm2$ sd)"),
-            Line2D([], [], color=C_REF, ls=":", lw=0.7,
-                   label="1.0 = identical subspace"),
-        ],
-        loc="upper right", ncol=1, fontsize=6.6, frameon=False,
-        handletextpad=0.6, borderaxespad=0.3,
-    )
-
-    fig.subplots_adjust(wspace=0.30)
-    path = out_dir / "fig_transfer.png"
-    fig.savefig(path)
-    plt.close(fig)
-    return path
-
-
-# --------------------------------------------------------------------------
 # Entry point
 # --------------------------------------------------------------------------
 
 BUILDERS = {
     "exemplars": render_exemplars,
-    "necessity": render_necessity,
-    "sufficiency": render_sufficiency,
     "transition": render_transition_matrix,
-    "forest": render_seed_forest,
-    "transfer": render_transfer,
 }
 
 

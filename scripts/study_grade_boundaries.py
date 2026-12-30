@@ -5,6 +5,9 @@ For every dictionary and every margin z[k+1] - z[k], the 102 latents with the
 highest gradient x activation on 2,000 training images are ablated on the test
 set. Also reports how much the sets of different dictionaries overlap as
 subspaces. Writes results/grade_boundaries.json.
+
+Superseded by study_attribution.py: the images are sorted by grade, so the first
+2,000 used here are all KL0.
 """
 
 import argparse

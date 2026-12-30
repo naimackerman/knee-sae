@@ -72,6 +72,14 @@ class Study:
         return pooled_codes(sae, self.train[0])
 
 
+def images_of_grades(labels, grades=range(5)) -> np.ndarray:
+    """All images with one of ``grades``. Fails if a grade is absent, as in a slice of grade-sorted data."""
+    missing = sorted(set(grades) - set(np.asarray(labels).tolist()))
+    if missing:
+        raise ValueError(f"no images with KL grade {missing}")
+    return np.flatnonzero(np.isin(labels, list(grades)))
+
+
 def random_families(family, energy: np.ndarray, n: int, seed: int) -> list[np.ndarray]:
     """Random latent sets matched to ``family`` on activation energy (+-5 percentile points)."""
     return energy_matched_controls(family, energy, n, seed)

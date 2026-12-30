@@ -1,4 +1,6 @@
 # CUDA profile for the retrained image-only ConvNeXt-Tiny Path B checkpoint.
+# The settings saved in the original SAE (seed 0) match this profile with these overrides:
+#   sae.hook_name=stage4 sae.batch_size=16384 sae.grad_accum_steps=1 sae.num_workers=0
 #
 # Override these paths with environment variables or dotlist overrides, for example:
 #   export KNEE_SAE_PATELLA_ROOT=/data/kneexrai-fork

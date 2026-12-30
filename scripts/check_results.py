@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Compare every number reported in the paper with the stored result files.
 
+Also checks the superseded attribution results, which were selected on KL0 images only.
+
 Needs only the files in results/ (no GPU, model or images). Exits with status 1
 if a stored result does not round to the reported value.
 """
@@ -19,12 +21,14 @@ EXPERIMENTS = {
                      "python scripts/evaluate_feature_ablation.py --feature-ids <ids>"),
     "seed_replication/seed_replication": ("Decoder cosine matching in the retrained SAEs (Table I)", "make seeds"),
     "seed_replication/denovo": ("Sets chosen only for central activation", "make spatial"),
-    "mechanism_checks/": ("Error-restored effects and attribution sets (Table I)", "make mechanism"),
+    "attribution_all_grades": ("Attribution sets and higher boundaries (Table I)", "make attribution"),
+    "expected_grade": ("Sets selected by attribution to the expected grade", "make attribution"),
+    "mechanism_checks/": ("Error-restored family effect; superseded attribution sets (KL0 images only)", "make mechanism"),
     "subspace/": ("Subspace overlap of the clinician family", "make mechanism"),
-    "attribution/": ("Selection of the attribution sets", "make attribution"),
+    "attribution/": ("Superseded attribution sets (KL0 images only)", "make attribution-kl0"),
     "matching_seed": ("Matching rules under identical conditions (Table II)", "make matching"),
     "original_dictionary": ("200 random sets and few-latent check on shared inputs", "make matching"),
-    "grade_boundaries": ("KL1/KL2 and KL2/KL3 boundaries", "make boundaries"),
+    "grade_boundaries": ("Superseded KL1/KL2 and KL2/KL3 sets (KL0 images only)", "make attribution-kl0"),
     "probe_baseline/": ("Supervised probe", "make probe"),
     "spatial_reid": ("Spatial centrality score (Fig. 2 caption)", "make spatial"),
     "energy_match_ks": ("Energy match of the control sets", "make spatial"),
@@ -176,6 +180,51 @@ def collect() -> list[tuple[str, str, float, float, int]]:
         add(src, f"seed {seed}, activation matching, p", rule["p"], 0.005, 3)
         add(src, f"seed {seed}, matched latents", rule["n"], n, 0)
 
+    src = "attribution_all_grades.json"
+    study = load(src)
+    sets = study["dictionaries"]
+    add(src, "training images", study["training_images"], 5778, 0)
+    add(src, "family latents in the attribution set", study["clinician_latents_in_kl01_set"], 11, 0)
+    for seed, recon, restored, share in ((0, -0.0374, -0.0356, 59), (1, -0.0307, -0.0335, 53),
+                                         (2, -0.0218, -0.0274, 40), (3, -0.0211, -0.0250, 70)):
+        entry = sets[str(seed)]["all"]["KL0/KL1"]
+        add(src, f"seed {seed}, attribution set", entry["reconstruction"]["delta_qwk"], recon, 4)
+        add(src, f"seed {seed}, attribution set, error restored", entry["error_restored"]["delta_qwk"], restored, 4)
+        add(src, f"seed {seed}, attribution set, % KL0 to KL1", 100 * entry["reconstruction"]["kl0_to_kl1_share"], share, 0)
+        add(src, f"seed {seed}, attribution set, largest p",
+            max(entry[mode]["p"] for mode in ("reconstruction", "error_restored")), 0.001, 3)
+    kl01 = [d["all"]["KL0/KL1"] for d in sets.values()]
+    for mode, mean in (("reconstruction", -0.0245), ("error_restored", -0.0287)):
+        add(src, f"seeds 1-3, mean, {mode}", np.mean([e[mode]["delta_qwk"] for e in kl01[1:]]), mean, 4)
+    restored = [100 * e["error_restored"]["kl0_to_kl1_share"] for e in kl01]
+    add(src, "% KL0 to KL1, error restored, minimum", min(restored), 40, 0)
+    add(src, "% KL0 to KL1, error restored, maximum", max(restored), 67, 0)
+    add(src, "most changes of 2+ grades",
+        max(e[m]["moved_two_or_more"] for e in kl01 for m in ("reconstruction", "error_restored")), 2, 0)
+    for images, low, high in (("all", 0.53, 0.78), ("neighbors", 0.31, 0.56)):
+        other = [d[images][m][k]["share_at_boundary"][0] for d in sets.values()
+                 for m in ("KL1/KL2", "KL2/KL3") for k in ("reconstruction", "error_restored")]
+        add(src, f"other margins, KL0/KL1 share, {images}, minimum", min(other), low, 2)
+        add(src, f"other margins, KL0/KL1 share, {images}, maximum", max(other), high, 2)
+    shared = [d["neighbors"][m]["shared_with_kl01"] for d in sets.values() for m in ("KL1/KL2", "KL2/KL3")]
+    add(src, "other margins, latents shared, neighbors, minimum", min(shared), 36, 0)
+    add(src, "other margins, latents shared, neighbors, maximum", max(shared), 62, 0)
+    pairs = study["subspace_overlap"].values()
+    for key, low, high, decimals in (("overlap", 0.51, 0.53, 2), ("null_mean", 0.33, 0.35, 2), ("z", 14, 16, 0), ("p", 0.005, 0.005, 3)):
+        add(src, f"subspace {key}, minimum", min(p[key] for p in pairs), low, decimals)
+        add(src, f"subspace {key}, maximum", max(p[key] for p in pairs), high, decimals)
+
+    src = "expected_grade.json"
+    expected = load(src)["dictionaries"].values()
+    main_sets = [d["sizes"]["102"]["error_restored"] for d in expected]
+    add(src, "largest p", max(e["p"] for e in main_sets), 0.001, 3)
+    add(src, "% KL0 to KL1, minimum", min(100 * e["kl0_to_kl1_share"] for e in main_sets), 52, 0)
+    add(src, "% KL0 to KL1, maximum", max(100 * e["kl0_to_kl1_share"] for e in main_sets), 73, 0)
+    for key, low, high in (("median", 6, 12), ("max", 83, 92)):
+        values = [100 * d["random_shift_kl0_to_kl1_share"][key] for d in expected]
+        add(src, f"random shifts, % KL0 to KL1, {key}, lowest seed", min(values), low, 0)
+        add(src, f"random shifts, % KL0 to KL1, {key}, highest seed", max(values), high, 0)
+
     src = "grade_boundaries.json"
     shares = [entry["share_at_boundary"][0] for d in load(src)["dictionaries"].values()
               for m in ("KL1/KL2", "KL2/KL3") for entry in (d["margins"][m][k] for k in ("reconstruction", "error_restored"))]
@@ -191,6 +240,9 @@ def collect() -> list[tuple[str, str, float, float, int]]:
     original = load(src)
     add(src, "shared inputs, family ablation", original["necessity"]["reconstruction"]["delta_qwk"], -0.062, 3)
     add(src, "shared inputs, error restored", original["necessity"]["error_restored"]["delta_qwk"], -0.058, 3)
+    add(src, "without the top-ranked latent", original["concentration"]["without_top"]["1"], -0.006, 3)
+    add(src, "top-ranked latent", original["concentration"]["ranked_latents"][0], 5264, 0)
+    add(src, "top-ranked latent alone", original["concentration"]["only_top"]["1"], -0.014, 3)
     add(src, "without the three top-ranked latents", original["concentration"]["without_top"]["3"], -0.009, 3)
 
     active = original["active_latents"]
