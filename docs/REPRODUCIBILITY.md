@@ -140,6 +140,7 @@ therefore reports mismatches after a rerun.
 | `matching_seed*.json` | `study_matching_rules.py` |
 | `grade_boundaries.json` | `study_grade_boundaries.py` |
 | `feature_groups.json` | clinician annotation (latent numbers only) |
+| `label_groups.json` | `evaluate_feature_ablation.py`, once per label group |
 | `latent_stats.npz`, `control_sets.json`, `causal_validation.json` | inputs shared by the experiments |
 
 `canonical_numbers.json` is built from `predictions/` by `make canonical`.

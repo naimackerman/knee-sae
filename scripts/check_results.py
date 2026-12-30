@@ -15,6 +15,8 @@ RESULTS = Path(__file__).resolve().parents[1] / "results"
 # Experiment behind each result file: (title, command that reruns it).
 EXPERIMENTS = {
     "predictions/": ("Necessity, sufficiency, behavioral signature, reconstruction (Fig. 3)", "make reproduce"),
+    "label_groups": ("Other label groups of the annotated latents",
+                     "python scripts/evaluate_feature_ablation.py --feature-ids <ids>"),
     "seed_replication/seed_replication": ("Decoder cosine matching in the retrained SAEs (Table I)", "make seeds"),
     "seed_replication/denovo": ("Sets chosen only for central activation", "make spatial"),
     "mechanism_checks/": ("Error-restored effects and attribution sets (Table I)", "make mechanism"),
@@ -212,6 +214,12 @@ def collect() -> list[tuple[str, str, float, float, int]]:
     add(src, "all activations AUROC, KL0 vs KL1", decoding["raw_channels"]["auroc"], 0.782, 3)
     add(src, "random sets AUROC, mean", decoding["encoded_then_pooled"]["sae_matched_random"]["auroc_mean"], 0.735, 3)
     add(src, "random sets AUROC, SD", decoding["encoded_then_pooled"]["sae_matched_random"]["auroc_sd"], 0.014, 3)
+
+    src = "label_groups.json"
+    groups = load(src)["groups"]
+    add(src, "annotated latents", len(set(chain.from_iterable(g["feature_ids"] for g in groups.values()))), 512, 0)
+    others = [d for name, g in groups.items() if name != "joint_space_contour" for d in g["delta_qwk_runs"]]
+    add(src, "other groups, largest effect stays below 0.01", max(map(abs, others)) < 0.01, 1, 0)
 
     src = "spatial_reid.json"
     spatial = load(src)
