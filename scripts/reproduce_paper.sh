@@ -81,7 +81,7 @@ for split in test val; do
       --sae-checkpoint "$SAE_STAGE4" \
       --feature-groups "$FEATURE_GROUPS" \
       --stage stage4 --group joint_space_contour \
-      --split "$split" --seed "$SEED" \
+      --split "$split" --seed "$SEED" --tol-pct 10 \
       --output "$OUT/causal_validation_${split}.json"
   cp "$OUT/causal_validation_${split}.json" "$POD/causal_validation_${split}.json"
 done

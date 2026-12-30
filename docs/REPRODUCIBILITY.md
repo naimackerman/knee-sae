@@ -19,7 +19,7 @@ The exact CUDA and package versions of the published GPU run were not recorded.
 | Hook | last block of ConvNeXt-Tiny stage 4, 49 tokens × 768 per image |
 | SAE | Top-K, 6,144 latents, 64 active per token |
 | Training | 5,000 steps, batch 16,384, learning rate 3e-4 |
-| Control sets | seed 0, 10 sets matched in activation energy |
+| Control sets | seed 0, 10 sets matched in energy percentile: ±10 points in the main run (`make reproduce`), ±5 in all other experiments |
 | Bootstrap | seed 20260630, 5,000 paired resamples |
 
 `configs/paper_sae_stage4.yaml` holds the complete SAE training settings.
