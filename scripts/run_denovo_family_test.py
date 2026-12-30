@@ -197,21 +197,9 @@ def main() -> None:
     _, module = resolve_hook_modules(model.image_encoder, {args.stage: hook_specs[args.stage]})[args.stage]
 
     def run(selected=None):
-        module._forward_hooks.clear()
-        if selected is None:
-            def hook(_m, _i, output):
-                from knee_sae.activations import flatten_activation, unflatten_activation
-                flat, _ = flatten_activation(output)
-                recon = sae.decode(sae.encode(flat.float()))
-                return unflatten_activation(recon.to(dtype=output.dtype), tuple(output.shape))
-            h = module.register_forward_hook(hook)
-        else:
-            sel = torch.tensor(sorted(selected), dtype=torch.long, device=device)
-            h = module.register_forward_hook(cval.make_modified_sae_hook(sae, "zero", sel, None))
-        try:
+        hook = cval.sae_hook(sae) if selected is None else cval.sae_hook(sae, "zero", selected)
+        with cval.hooked(module, hook):
             return evaluate(model, loader, criterion, device, uses_external)
-        finally:
-            h.remove(); module._forward_hooks.clear()
 
     base = run(None); qb = base["qwk"]
     nec = run(denovo); d = nec["qwk"] - qb

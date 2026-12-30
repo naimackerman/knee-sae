@@ -1,20 +1,7 @@
-"""Shared building blocks for the causal-validation suite.
-
-These helpers turn a semantically-labelled SAE feature family into causal
-evidence that the downstream KL grader *uses* it: necessity (zero-ablation),
-energy-matched random controls, sufficiency (keep-only), counterfactual
-robustness (sparsity-respecting mean substitution), and dose-response.
-
-The model-specific forward-pass mechanics live in
-``scripts.evaluate_feature_ablation`` (loading, ``evaluate``); this module
-supplies the intervention hook, control-set construction, and the effect-size
-framing the paper reports. Kept dependency-light (numpy + torch) so it can
-be imported by the orchestrator script and unit-tested in isolation.
-"""
-
 from __future__ import annotations
 
 import json
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Callable, Iterable
 
@@ -24,91 +11,64 @@ import torch
 from knee_sae.activations import flatten_activation, unflatten_activation
 
 
-# --------------------------------------------------------------------------- #
-# Feature-family lookup
-# --------------------------------------------------------------------------- #
-def load_feature_family(
-    feature_groups_json: str | Path, stage: str, group: str
-) -> list[int]:
-    """Return the sorted latent ids for one semantic group at one stage.
-
-    ``feature_groups.json`` is nested by stage. Each group value is either a
-    bare list of latent ids::
-
-        {"stage4": {"joint_space_contour": [12, 44, ...], ...}, ...}
-
-    or a dict carrying the ids under ``feature_ids`` alongside summary
-    statistics (the format written by the annotation pipeline)::
-
-        {"stage4": {"joint_space_contour":
-            {"n": 102, "mean_max_activation": ..., "feature_ids": [12, 44, ...]}}}
-
-    Both are accepted.
-    """
-    data = json.loads(Path(feature_groups_json).read_text())
-    if stage not in data:
-        raise KeyError(f"stage {stage!r} not in {list(data)}")
-    if group not in data[stage]:
-        raise KeyError(f"group {group!r} not in stage {stage}: {list(data[stage])}")
-    entry = data[stage][group]
-    if isinstance(entry, dict):
-        if "feature_ids" not in entry:
-            raise KeyError(
-                f"group {group!r} is a dict without a 'feature_ids' key "
-                f"(keys: {list(entry)})"
-            )
-        entry = entry["feature_ids"]
-    return sorted(int(i) for i in entry)
+def load_feature_family(feature_groups_json: str | Path, stage: str, group: str) -> list[int]:
+    groups = json.loads(Path(feature_groups_json).read_text())
+    return sorted(int(i) for i in groups[stage][group]["feature_ids"])
 
 
-# --------------------------------------------------------------------------- #
-# Intervention hook (one factory, three modes)
-# --------------------------------------------------------------------------- #
-def make_modified_sae_hook(
+def sae_hook(
     sae,
-    mode: str,
-    selected: torch.Tensor,
-    mean_vals: torch.Tensor | None = None,
+    mode: str | None = None,
+    selected: Iterable[int] = (),
+    means: np.ndarray | None = None,
+    restore_error: bool = False,
+    observe: Callable[[torch.Tensor], None] | None = None,
 ) -> Callable:
-    """Build a forward hook that re-decodes the activation through the SAE with
-    ``selected`` latents intervened on.
+    """Replace a layer's output by its SAE reconstruction, with ``selected`` latents edited.
 
-    mode:
-      ``zero``      -- necessity: set the selected latents to 0.
-      ``keep-only`` -- sufficiency: zero *everything except* the selected latents.
-      ``mean``      -- counterfactual: replace the selected latents with
-                       ``mean_vals`` (pass the mean magnitude over ALL tokens,
-                       ``mean_mag_all``, for the sparsity-respecting variant;
-                       passing mean-over-active forces constant firing and is
-                       the destructive/invalid variant -- see the paper).
+    ``mode`` is None (no edit), "zero" (necessity), "keep-only" (sufficiency) or
+    "mean" (set to ``means``, one value per latent). ``observe`` receives the
+    unedited latents.
     """
-    if mode == "mean" and mean_vals is None:
-        raise ValueError("mode='mean' requires mean_vals (mean_mag_all[selected]).")
+    if mode not in (None, "zero", "keep-only", "mean"):
+        raise ValueError(f"unknown mode {mode!r}")
+    ids = sorted(int(i) for i in selected)
+    index = torch.tensor(ids, dtype=torch.long, device=sae.decoder.weight.device)
+    if mode == "mean":
+        values = torch.tensor(np.asarray(means)[ids], dtype=torch.float32, device=index.device)
 
     def hook(_module, _inputs, output):
-        flat, _ = flatten_activation(output)
-        feats = sae.encode(flat.float()).clone()
+        x = flatten_activation(output)[0].float()
+        latents = sae.encode(x)
+        if observe is not None:
+            observe(latents)
+        edited = latents
         if mode == "zero":
-            feats.index_fill_(dim=1, index=selected, value=0.0)
+            edited = latents.index_fill(1, index, 0.0)
         elif mode == "keep-only":
-            kept = torch.zeros_like(feats)
-            kept.index_copy_(
-                dim=1, index=selected, source=feats.index_select(dim=1, index=selected)
-            )
-            feats = kept
+            edited = torch.zeros_like(latents).index_copy(1, index, latents.index_select(1, index))
         elif mode == "mean":
-            feats[:, selected] = mean_vals
-        else:  # pragma: no cover - guarded by argparse choices
-            raise ValueError(f"unknown mode {mode!r}")
-        recon = sae.decode(feats)
-        return unflatten_activation(recon.to(dtype=output.dtype), tuple(output.shape))
+            edited = latents.clone()
+            edited[:, index] = values
+        result = sae.decode(edited)
+        if restore_error:
+            result = result + (x - sae.decode(latents))
+        return unflatten_activation(result.to(dtype=output.dtype), output.shape)
 
     return hook
 
 
-# --------------------------------------------------------------------------- #
-# Energy-matched random control sets
-# --------------------------------------------------------------------------- #
+@contextmanager
+def hooked(module: torch.nn.Module, hook: Callable | None):
+    """Attach ``hook`` for the duration of a ``with`` block. None leaves the model unchanged."""
+    handle = None if hook is None else module.register_forward_hook(hook)
+    try:
+        yield
+    finally:
+        if handle is not None:
+            handle.remove()
+
+
 def energy_matched_controls(
     target_ids: Iterable[int],
     energy: np.ndarray,
@@ -116,45 +76,27 @@ def energy_matched_controls(
     seed: int = 0,
     tol_pct: float = 5.0,
 ) -> list[np.ndarray]:
-    """Random latent sets of the same size as ``target_ids``, matched to the
-    targets on per-latent energy percentile so a control-vs-target contrast is
-    not confounded by how active the latents are.
-
-    ``energy`` is indexed by latent id (len == latent_dim); ``mean_mag_all``
-    (mean activation magnitude over all tokens) is the energy proxy used in the
-    paper. Each returned set is disjoint from ``target_ids``.
-    """
+    """Random latent sets, disjoint from the targets, matched on energy percentile (+-``tol_pct``)."""
     energy = np.asarray(energy, float)
-    target_ids = np.asarray(sorted(target_ids), int)
-    L = len(energy)
-    order = np.argsort(energy)
-    pct = np.empty(L)
-    pct[order] = np.linspace(0, 100, L)
-    tgt = set(target_ids.tolist())
-    pool = np.array([i for i in range(L) if i not in tgt])
-    pool_pct = pct[pool]
+    targets = sorted(int(i) for i in target_ids)
+    percentile = np.empty(len(energy))
+    percentile[np.argsort(energy)] = np.linspace(0, 100, len(energy))
+    pool = np.setdiff1d(np.arange(len(energy)), targets)
+    gap = np.abs(percentile[pool][None, :] - percentile[targets][:, None])
+
     rng = np.random.default_rng(seed)
-    sets: list[np.ndarray] = []
+    sets = []
     for _ in range(n_sets):
-        used: set[int] = set()
-        chosen: list[int] = []
-        for tid in target_ids:
-            lo, hi = pct[tid] - tol_pct, pct[tid] + tol_pct
-            cand = pool[(pool_pct >= lo) & (pool_pct <= hi)]
-            cand = np.array([c for c in cand if c not in used])
-            if len(cand) == 0:  # widen if the percentile window is empty
-                nearest = pool[np.argsort(np.abs(pool_pct - pct[tid]))][:50]
-                cand = np.array([c for c in nearest if c not in used])
-            pick = int(rng.choice(cand))
-            chosen.append(pick)
-            used.add(pick)
-        sets.append(np.array(sorted(chosen)))
+        free = np.ones(len(pool), dtype=bool)
+        for row in gap:
+            candidates = np.flatnonzero(free & (row <= tol_pct))
+            if len(candidates) == 0:
+                raise ValueError("no unused latent within the energy window; increase tol_pct")
+            free[rng.choice(candidates)] = False
+        sets.append(pool[~free])
     return sets
 
 
-# --------------------------------------------------------------------------- #
-# Effect-size framing (matches the paper's reporting rules)
-# --------------------------------------------------------------------------- #
 def relative_effect(baseline: float, ablated: float) -> dict:
     delta = ablated - baseline
     return {
@@ -167,7 +109,6 @@ def relative_effect(baseline: float, ablated: float) -> dict:
 
 
 def vs_reconstruction(delta: float, recon_gap: float) -> dict:
-    """Ablation delta as a multiple of the SAE reconstruction fidelity gap."""
     return {
         "delta": delta,
         "recon_gap": recon_gap,
@@ -213,8 +154,7 @@ def sufficiency_contrast(
 
 
 def classify_dose(sizes: Iterable[int], deltas: Iterable[float], control_sd: float) -> dict:
-    """Label a dose-response curve honestly. A step whose change is inside the
-    control band (2*control_sd) is a plateau, not a rise."""
+    # Steps smaller than two control SDs count as a plateau.
     sizes = np.asarray(list(sizes), float)
     deltas = np.asarray(list(deltas), float)
     o = np.argsort(sizes)

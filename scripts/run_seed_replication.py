@@ -173,22 +173,10 @@ def main() -> None:
     hook_specs = specs_from_config(cfg.hooks)
     _, module = resolve_hook_modules(model.image_encoder, {args.stage: hook_specs[args.stage]})[args.stage]
 
-    def eval_with(sae, selected=None, mode="zero") -> dict:
-        module._forward_hooks.clear()
-        if selected is None:
-            def hook(_m, _i, output):
-                from knee_sae.activations import flatten_activation, unflatten_activation
-                flat, _ = flatten_activation(output)
-                recon = sae.decode(sae.encode(flat.float()))
-                return unflatten_activation(recon.to(dtype=output.dtype), tuple(output.shape))
-            h = module.register_forward_hook(hook)
-        else:
-            sel = torch.tensor(sorted(selected), dtype=torch.long, device=device)
-            h = module.register_forward_hook(cval.make_modified_sae_hook(sae, mode, sel, None))
-        try:
+    def eval_with(sae, selected=None) -> dict:
+        hook = cval.sae_hook(sae) if selected is None else cval.sae_hook(sae, "zero", selected)
+        with cval.hooked(module, hook):
             return evaluate(model, loader, criterion, device, uses_external)
-        finally:
-            h.remove(); module._forward_hooks.clear()
 
     results = {"meta": {"seeds": seeds, "reference_sae": args.ref_sae,
                         "family_size": len(family_ids), "split": args.split,
@@ -207,9 +195,9 @@ def main() -> None:
               f"cos median={match['cos_median']:.3f}, "
               f">0.5: {match['frac_above_0.5']:.0%}, >0.7: {match['frac_above_0.7']:.0%}")
 
-        base = eval_with(sae, None)
+        base = eval_with(sae)
         qb = base["qwk"]
-        nec = eval_with(sae, match["matched_ids"], "zero")
+        nec = eval_with(sae, match["matched_ids"])
         d = nec["qwk"] - qb
         print(f"  baseline QWK={qb:.4f}  ablated={nec['qwk']:.4f}  dQWK={d:+.4f}")
 
@@ -232,7 +220,7 @@ def main() -> None:
             match["matched_ids"], energy, args.n_control, seed, 5.0)
         ctrl = []
         for i, s in enumerate(ctrl_sets):
-            m = eval_with(sae, s, "zero")
+            m = eval_with(sae, s)
             ctrl.append(m["qwk"] - qb)
             print(f"    control {i + 1}/{args.n_control}: dQWK={m['qwk'] - qb:+.4f}")
 

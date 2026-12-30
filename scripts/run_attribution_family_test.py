@@ -68,7 +68,6 @@ sys.path.insert(0, str(REPO_ROOT / "src"))
 sys.path.insert(0, str(REPO_ROOT))
 
 from knee_sae import causal_validation as cval
-from knee_sae.activations import flatten_activation, unflatten_activation
 from knee_sae.config import expand_path, load_config
 from knee_sae.device import resolve_device
 from knee_sae.hooks import resolve_hook_modules, specs_from_config
@@ -132,16 +131,11 @@ def main() -> None:
     n_tok = 0
     captured: dict[str, torch.Tensor] = {}
 
-    def attr_hook(_m, _i, output):
-        flat, _ = flatten_activation(output)
-        z = sae.encode(flat.float())
-        z.retain_grad()
-        captured["z"] = z
-        recon = sae.decode(z)
-        return unflatten_activation(recon.to(dtype=output.dtype), tuple(output.shape))
+    def keep_gradient(latents):
+        latents.retain_grad()
+        captured["z"] = latents
 
-    module._forward_hooks.clear()
-    h = module.register_forward_hook(attr_hook)
+    h = module.register_forward_hook(cval.sae_hook(sae, observe=keep_gradient))
     print(f"attribution pass on {args.attr_split} (<= {args.attr_max_images} images) ...")
     try:
         for bi, batch in enumerate(attr_loader):
@@ -165,7 +159,7 @@ def main() -> None:
             if bi % 100 == 0:
                 print(f"  batch {bi}, tokens {n_tok}")
     finally:
-        h.remove(); module._forward_hooks.clear()
+        h.remove()
         model.zero_grad(set_to_none=True)
 
     attr = (attr_sum / max(n_tok, 1)).cpu().numpy()
@@ -230,20 +224,9 @@ def main() -> None:
     eval_loader, uses_ext2 = build_loader(cfg, checkpoint, model_cfg, args.eval_split, None, device)
 
     def run(selected=None):
-        module._forward_hooks.clear()
-        if selected is None:
-            def hook(_m, _i, output):
-                flat, _ = flatten_activation(output)
-                recon = sae.decode(sae.encode(flat.float()))
-                return unflatten_activation(recon.to(dtype=output.dtype), tuple(output.shape))
-            hh = module.register_forward_hook(hook)
-        else:
-            sel = torch.tensor(sorted(selected), dtype=torch.long, device=device)
-            hh = module.register_forward_hook(cval.make_modified_sae_hook(sae, "zero", sel, None))
-        try:
+        hook = cval.sae_hook(sae) if selected is None else cval.sae_hook(sae, "zero", selected)
+        with cval.hooked(module, hook):
             return evaluate(model, eval_loader, criterion, device, uses_ext2)
-        finally:
-            hh.remove(); module._forward_hooks.clear()
 
     base = run(None); qb = base["qwk"]
     nec = run(top); d = nec["qwk"] - qb

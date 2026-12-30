@@ -49,7 +49,6 @@ sys.path.insert(0, str(REPO_ROOT / "src"))
 sys.path.insert(0, str(REPO_ROOT))
 
 from knee_sae import causal_validation as cval
-from knee_sae.activations import flatten_activation, unflatten_activation
 from knee_sae.config import expand_path, load_config
 from knee_sae.device import resolve_device
 from knee_sae.hooks import resolve_hook_modules, specs_from_config
@@ -130,35 +129,12 @@ def main() -> None:
             for s in SAE_PATHS}
 
     def run(hook=None, per_example=True):
-        module._forward_hooks.clear()
-        hh = module.register_forward_hook(hook) if hook is not None else None
-        try:
+        with cval.hooked(module, hook):
             return evaluate(model, loader, criterion, device, uses_ext, save_per_example=per_example)
-        finally:
-            if hh is not None:
-                hh.remove()
-            module._forward_hooks.clear()
 
-    def sae_hook(sae, selected=None, restore_error=False, energy_acc=None):
-        sel = (torch.tensor(sorted(selected), dtype=torch.long, device=device)
-               if selected is not None else None)
-
-        def hook(_m, _i, output):
-            flat, _ = flatten_activation(output)
-            x = flat.float()
-            z = sae.encode(x)
-            if energy_acc is not None:
-                energy_acc["sum"] += z.abs().sum(0).float().cpu().double()
-                energy_acc["n"] += z.shape[0]
-            x_hat = sae.decode(z)
-            if sel is not None:
-                z = z.clone()
-                z.index_fill_(1, sel, 0.0)
-            out = sae.decode(z)
-            if restore_error:
-                out = out + (x - x_hat)
-            return unflatten_activation(out.to(dtype=output.dtype), tuple(output.shape))
-        return hook
+    def edit(sae, selected=None, restore_error=False, observe=None):
+        mode, latents = (None, ()) if selected is None else ("zero", selected)
+        return cval.sae_hook(sae, mode, latents, restore_error=restore_error, observe=observe)
 
     full = run(None)
     print(f"full model QWK={full['qwk']:.4f}")
@@ -172,19 +148,24 @@ def main() -> None:
         sae.eval()
         W[s] = decoder_unit(sae)
         acc = {"sum": torch.zeros(int(sae.latent_dim), dtype=torch.float64), "n": 0}
+
+        def add_energy(latents, acc=acc):
+            acc["sum"] += latents.abs().sum(0).float().cpu().double()
+            acc["n"] += latents.shape[0]
+
         with torch.no_grad():
-            recon = run(sae_hook(sae, energy_acc=acc))
+            recon = run(edit(sae, observe=add_energy))
             energy[s] = (acc["sum"] / max(acc["n"], 1)).numpy()
-            err_id = run(sae_hook(sae, restore_error=True))  # sanity: should equal full model
-            a_rec = run(sae_hook(sae, attr[s]))
-            a_err = run(sae_hook(sae, attr[s], restore_error=True))
+            err_id = run(edit(sae, restore_error=True))  # sanity: should equal full model
+            a_rec = run(edit(sae, attr[s]))
+            a_err = run(edit(sae, attr[s], restore_error=True))
             ctrl_sets = (main_ctrls if s == 0 else
                          cval.energy_matched_controls(attr[s], energy[s], args.n_control_seed, args.seed, 5.0))
             # Controls are measured under the error-restored intervention; for
             # seed 0 these are the main battery's ten sets (built for the
             # clinician family), for seeds 1-3 fresh sets matched to the
             # attribution family.
-            c_err = [run(sae_hook(sae, c, restore_error=True), per_example=False)["qwk"] - full["qwk"]
+            c_err = [run(edit(sae, c, restore_error=True), per_example=False)["qwk"] - full["qwk"]
                      for c in ctrl_sets]
 
         entry = {
@@ -208,8 +189,8 @@ def main() -> None:
 
         if s == 0:
             with torch.no_grad():
-                c_rec = run(sae_hook(sae, clin))
-                c_err_run = run(sae_hook(sae, clin, restore_error=True))
+                c_rec = run(edit(sae, clin))
+                c_err_run = run(edit(sae, clin, restore_error=True))
             d_err = c_err_run["qwk"] - full["qwk"]
             entry["clinician"] = {
                 "delta_recon": c_rec["qwk"] - recon["qwk"],

@@ -275,17 +275,11 @@ def main() -> None:
     _, module = resolve_hook_modules(model.image_encoder, {hook_name: hook_specs[hook_name]})[hook_name]
 
     def run_projection(basis_np: np.ndarray | None) -> dict:
-        module._forward_hooks.clear()
-        handle = None
+        hook = None
         if basis_np is not None:
-            b = torch.tensor(basis_np, dtype=torch.float32, device=device)
-            handle = module.register_forward_hook(make_projection_hook(b))
-        try:
+            hook = make_projection_hook(torch.tensor(basis_np, dtype=torch.float32, device=device))
+        with cval.hooked(module, hook):
             return evaluate(model, loader, criterion, device, uses_external)
-        finally:
-            if handle is not None:
-                handle.remove()
-            module._forward_hooks.clear()
 
     full = run_projection(None)
     q_full = full["qwk"]

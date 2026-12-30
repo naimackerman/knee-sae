@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 import time
 from pathlib import Path
 
@@ -37,6 +38,10 @@ from scipy import sparse
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import balanced_accuracy_score, roc_auc_score
 from sklearn.preprocessing import StandardScaler
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from knee_sae.causal_validation import energy_matched_controls
 
 
 def load_weights(path: str) -> dict:
@@ -112,35 +117,6 @@ def kl01_probe(Xtr, ytr, Xte, yte, seed=0) -> dict:
     return {"auroc": float(roc_auc_score(yte, s)),
             "balanced_acc": float(balanced_accuracy_score(yte, (s > 0).astype(int))),
             "n_train": int(len(ytr)), "n_test": int(len(yte)), "dim": int(Xtr.shape[1])}
-
-
-def energy_matched_controls(target_ids, energy, n_sets, seed, tol_pct=5.0):
-    """Verbatim logic of knee_sae.causal_validation.energy_matched_controls."""
-    energy = np.asarray(energy, float)
-    target_ids = np.asarray(sorted(target_ids), int)
-    L = len(energy)
-    order = np.argsort(energy)
-    pct = np.empty(L)
-    pct[order] = np.linspace(0, 100, L)
-    tgt = set(target_ids.tolist())
-    pool = np.array([i for i in range(L) if i not in tgt])
-    pool_pct = pct[pool]
-    rng = np.random.default_rng(seed)
-    sets = []
-    for _ in range(n_sets):
-        used, chosen = set(), []
-        for tid in target_ids:
-            lo, hi = pct[tid] - tol_pct, pct[tid] + tol_pct
-            cand = pool[(pool_pct >= lo) & (pool_pct <= hi)]
-            cand = np.array([c for c in cand if c not in used])
-            if len(cand) == 0:
-                nearest = pool[np.argsort(np.abs(pool_pct - pct[tid]))][:50]
-                cand = np.array([c for c in nearest if c not in used])
-            pick = int(rng.choice(cand))
-            chosen.append(pick)
-            used.add(pick)
-        sets.append(np.array(sorted(chosen)))
-    return sets
 
 
 def main() -> None:

@@ -120,40 +120,11 @@ def main() -> None:
     mean_mag_all = stats["mean_mag_all"]  # sparsity-respecting energy proxy
     latent_dim = int(sae.latent_dim)
 
-    def run(selected_ids, mode: str, mean_source: np.ndarray | None = None,
+    def run(selected=(), mode: str | None = None, means: np.ndarray | None = None,
             save_per_example: bool = False) -> dict:
-        sel = torch.tensor(sorted(selected_ids), dtype=torch.long, device=device)
-        mv = None
-        if mode == "mean":
-            mv = torch.tensor(mean_source[sorted(selected_ids)], dtype=torch.float32, device=device)
-        module._forward_hooks.clear()
-        handle = module.register_forward_hook(cval.make_modified_sae_hook(sae, mode, sel, mv))
-        try:
-            m = evaluate(model, loader, criterion, device, uses_external,
-                         save_per_example=save_per_example)
-        finally:
-            handle.remove()
-            module._forward_hooks.clear()
-        return m
-
-    def baseline_recon(save_per_example: bool = False) -> dict:
-        """SAE in-loop, nothing ablated (the correct baseline)."""
-        def hook(_m, _i, output):
-            from knee_sae.activations import flatten_activation, unflatten_activation
-
-            flat, _ = flatten_activation(output)
-            recon = sae.decode(sae.encode(flat.float()))
-            return unflatten_activation(recon.to(dtype=output.dtype), tuple(output.shape))
-
-        module._forward_hooks.clear()
-        handle = module.register_forward_hook(hook)
-        try:
-            m = evaluate(model, loader, criterion, device, uses_external,
-                         save_per_example=save_per_example)
-        finally:
-            handle.remove()
-            module._forward_hooks.clear()
-        return m
+        with cval.hooked(module, cval.sae_hook(sae, mode, selected, means)):
+            return evaluate(model, loader, criterion, device, uses_external,
+                            save_per_example=save_per_example)
 
     t_start = time.time()
     out: dict = {
@@ -171,7 +142,7 @@ def main() -> None:
         }
     }
 
-    base = baseline_recon(save_per_example=True)
+    base = run(save_per_example=True)
     qb = base["qwk"]
     out["baseline"] = base
 
@@ -219,7 +190,7 @@ def main() -> None:
     }
 
     # 4. Counterfactual robustness (sparsity-respecting mean) ---------------
-    cf = run(js_ids, "mean", mean_source=mean_mag_all)
+    cf = run(js_ids, "mean", mean_mag_all)
     out["counterfactual"] = {
         **cval.relative_effect(qb, cf["qwk"]),
         "ratio_to_control_sd": abs(cf["qwk"] - qb) / out["control"]["control_sd"]

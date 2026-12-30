@@ -20,7 +20,7 @@ from torch.utils.data import DataLoader, Subset
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "src"))
 
-from knee_sae.activations import flatten_activation, unflatten_activation
+from knee_sae.causal_validation import hooked, sae_hook
 from knee_sae.config import ensure_dir, expand_path, load_config
 from knee_sae.device import resolve_device
 from knee_sae.hooks import resolve_hook_modules, specs_from_config
@@ -170,16 +170,8 @@ def main() -> None:
 
     full_metrics = evaluate(model, loader, criterion, device, uses_external_features)
 
-    def replace_with_sae_reconstruction(_module, _inputs, output):
-        flat, _ = flatten_activation(output)
-        reconstruction, _features = sae(flat.float())
-        return unflatten_activation(reconstruction.to(dtype=output.dtype), tuple(output.shape))
-
-    handle = module.register_forward_hook(replace_with_sae_reconstruction)
-    try:
+    with hooked(module, sae_hook(sae)):
         reconstructed_metrics = evaluate(model, loader, criterion, device, uses_external_features)
-    finally:
-        handle.remove()
 
     qwk_delta = None
     if full_metrics["qwk"] is not None and reconstructed_metrics["qwk"] is not None:

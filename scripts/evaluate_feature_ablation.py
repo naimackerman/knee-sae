@@ -15,7 +15,7 @@ from torch.utils.data import DataLoader, Subset
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "src"))
 
-from knee_sae.activations import flatten_activation, unflatten_activation
+from knee_sae.causal_validation import hooked, sae_hook
 from knee_sae.config import ensure_dir, expand_path, load_config
 from knee_sae.device import resolve_device
 from knee_sae.hooks import resolve_hook_modules, specs_from_config
@@ -36,8 +36,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--sae-checkpoint", required=True)
     parser.add_argument("--split", default="val")
     parser.add_argument("--feature-ids", required=True, help="Comma/range list, for example 7,12,20-24.")
-    parser.add_argument("--mode", choices=["zero", "keep-only", "scale"], default="zero")
-    parser.add_argument("--scale", type=float, default=0.0, help="Scale factor for selected latents when --mode scale.")
+    parser.add_argument("--mode", choices=["zero", "keep-only"], default="zero")
     parser.add_argument("--max-images", type=int, default=None)
     parser.add_argument("--output", default=None)
     parser.add_argument(
@@ -203,7 +202,6 @@ def main() -> None:
     feature_ids = parse_feature_ids(args.feature_ids, sae.latent_dim)
     if not feature_ids:
         raise ValueError(f"No valid feature ids from {args.feature_ids!r} for latent_dim={sae.latent_dim}.")
-    selected = torch.tensor(feature_ids, dtype=torch.long, device=device)
 
     hook_specs = specs_from_config(cfg.hooks)
     module_path, module = resolve_hook_modules(model.image_encoder, {hook_name: hook_specs[hook_name]})[hook_name]
@@ -219,53 +217,12 @@ def main() -> None:
         args.save_example_paths,
     )
 
-    def replace_with_sae_reconstruction(_module, _inputs, output):
-        flat, _ = flatten_activation(output)
-        reconstruction = sae.decode(sae.encode(flat.float()))
-        return unflatten_activation(reconstruction.to(dtype=output.dtype), tuple(output.shape))
-
-    handle = module.register_forward_hook(replace_with_sae_reconstruction)
-    try:
-        sae_reconstruction_metrics = evaluate(
-            model,
-            loader,
-            criterion,
-            device,
-            uses_external_features,
-            args.save_per_example,
-            args.save_example_paths,
-        )
-    finally:
-        handle.remove()
-
-    def replace_with_modified_sae(_module, _inputs, output):
-        flat, _ = flatten_activation(output)
-        features = sae.encode(flat.float())
-        modified = features.clone()
-        if args.mode == "zero":
-            modified.index_fill_(dim=1, index=selected, value=0.0)
-        elif args.mode == "keep-only":
-            kept = torch.zeros_like(modified)
-            kept.index_copy_(dim=1, index=selected, source=modified.index_select(dim=1, index=selected))
-            modified = kept
-        elif args.mode == "scale":
-            modified[:, selected] *= float(args.scale)
-        reconstruction = sae.decode(modified)
-        return unflatten_activation(reconstruction.to(dtype=output.dtype), tuple(output.shape))
-
-    handle = module.register_forward_hook(replace_with_modified_sae)
-    try:
-        ablated_metrics = evaluate(
-            model,
-            loader,
-            criterion,
-            device,
-            uses_external_features,
-            args.save_per_example,
-            args.save_example_paths,
-        )
-    finally:
-        handle.remove()
+    with hooked(module, sae_hook(sae)):
+        sae_reconstruction_metrics = evaluate(model, loader, criterion, device, uses_external_features,
+                                              args.save_per_example, args.save_example_paths)
+    with hooked(module, sae_hook(sae, args.mode, feature_ids)):
+        ablated_metrics = evaluate(model, loader, criterion, device, uses_external_features,
+                                   args.save_per_example, args.save_example_paths)
 
     result = {
         "checkpoint": str(checkpoint_path),
@@ -273,7 +230,6 @@ def main() -> None:
         "hook_name": hook_name,
         "split": args.split,
         "mode": args.mode,
-        "scale": args.scale if args.mode == "scale" else None,
         "feature_ids": feature_ids,
         "full": full_metrics,
         "sae_reconstruction": sae_reconstruction_metrics,
