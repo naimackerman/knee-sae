@@ -15,7 +15,7 @@ SHEETS ?= outputs/contact_sheets
 SEED_SAE = outputs/seed_replication/seed$$s/sae_runs/stage4_x8/best.pt
 
 .DEFAULT_GOAL := help
-.PHONY: help install verify demo test figures canonical crops models activations experiments reproduce seeds attribution mechanism spatial probe matching attribution-kl0 exemplars exemplar-figure sheets latent-stats clean
+.PHONY: help install verify demo test figures canonical crops models activations experiments reproduce seeds attribution mechanism spatial probe matching exemplars exemplar-figure sheets latent-stats clean
 
 help:  ## Show this help
 	@grep -E '^[a-z0-9-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-15s %s\n", $$1, $$2}'
@@ -68,8 +68,8 @@ attribution:  ## Label-free attribution sets for every margin, and the expected-
 	$(PYTHON) scripts/study_attribution.py --device $(DEVICE)
 	$(PYTHON) scripts/study_expected_grade.py --device $(DEVICE)
 
-mechanism:  ## Error-restored effects, behavioral signatures and subspace overlap
-	$(PYTHON) scripts/run_mechanism_checks.py --n-control-seed 10
+mechanism:  ## Error-restored family effect and subspace overlap of the family
+	$(PYTHON) scripts/run_mechanism_checks.py
 	$(PYTHON) scripts/run_principal_angles.py
 
 spatial: exemplars  ## Spatial score, energy matching, and sets chosen for central activation
@@ -82,8 +82,7 @@ spatial: exemplars  ## Spatial score, energy matching, and sets chosen for centr
 	  --output results/seed_replication/denovo_seed1.json
 
 probe:  ## Supervised linear-probe baseline
-	$(PYTHON) scripts/run_probe_baseline.py --train-acts $(TRAIN_ACTS) --test-acts $(TEST_ACTS) \
-	  --sae-checkpoint $(SAE) --feature-groups $(FAMILY) --latent-stats results/latent_stats.npz \
+	$(PYTHON) scripts/run_probe_baseline.py --train-acts $(TRAIN_ACTS) \
 	  --ranks 1,2,3,4 --n-rand-subspace 10 --output results/probe_baseline/probe_baseline_r3.json
 	$(PYTHON) scripts/run_probe_decoding_tokenwise.py --train-acts $(TRAIN_ACTS) --test-acts $(TEST_ACTS) \
 	  --sae-checkpoint $(SAE) --feature-groups $(FAMILY) --latent-stats results/latent_stats.npz \
@@ -92,13 +91,6 @@ probe:  ## Supervised linear-probe baseline
 matching:  ## Matching rules, 200 random sets, few-latent check (exploratory)
 	$(PYTHON) scripts/study_original_dictionary.py --device $(DEVICE)
 	for s in $(SEEDS); do $(PYTHON) scripts/study_matching_rules.py --seed $$s --device $(DEVICE) || exit 1; done
-
-attribution-kl0:  ## Superseded attribution sets, selected on KL0 images only
-	$(PYTHON) scripts/run_attribution_family_test.py --sae $(SAE) \
-	  --feature-groups $(FAMILY) --output results/attribution/attr_seed0.json
-	for s in $(SEEDS); do $(PYTHON) scripts/run_attribution_family_test.py --sae $(SEED_SAE) \
-	  --feature-groups $(FAMILY) --output results/attribution/attr_seed$$s.json || exit 1; done
-	$(PYTHON) scripts/study_grade_boundaries.py --device $(DEVICE)
 
 exemplars:  ## Find the 16 strongest training tokens of every latent
 	$(PYTHON) scripts/export_feature_exemplars.py --config $(CONFIG) --sae-checkpoint $(SAE) \
@@ -115,7 +107,7 @@ sheets: exemplars  ## Contact sheets of the 512 latents and an empty annotation 
 
 latent-stats:  ## Recompute the activation energy of every latent (results/latent_stats.npz)
 	$(PYTHON) scripts/compute_latent_energy_stats.py --sae-checkpoint $(SAE) \
-	  --activations $(TRAIN_ACTS) --dataset stage4/activations --output results/latent_stats.npz
+	  --activations $(TRAIN_ACTS) --output results/latent_stats.npz
 
 clean:  ## Remove Python caches
 	find . -type d -name __pycache__ -prune -exec rm -rf {} +

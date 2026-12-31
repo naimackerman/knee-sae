@@ -1,18 +1,7 @@
 #!/usr/bin/env python3
-"""Paired bootstrap 95% CI for the single-baseline joint-space necessity ablation.
+"""Paired image-level bootstrap interval of the QWK and accuracy change after ablation.
 
-Reads one per-example ablation JSON (produced by evaluate_feature_ablation.py
-with --save-per-example) and computes the paired image-level bootstrap CI for
-the QWK and accuracy deltas of ``modified_sae_reconstruction`` minus
-``sae_reconstruction``. This is the single-baseline replacement for the
-directory-globbing bootstrap_stage4_control_ablation.py, run against the one
-canonical test-split file.
-
-Example
--------
-python scripts/bootstrap_necessity_ci.py \
-    --results outputs/ci_predictions/js_ablation_test_with_predictions.json \
-    --output outputs/ci_predictions/necessity_ci.json
+Reads the per-image predictions written by run_causal_validation.py.
 """
 
 from __future__ import annotations
@@ -47,40 +36,13 @@ def deltas(t: np.ndarray, base: np.ndarray, mod: np.ndarray) -> tuple[float, flo
     return qd, ad
 
 
-def load_pairs(d: dict) -> tuple[np.ndarray, np.ndarray, np.ndarray, float | None, float | None]:
-    """Return (targets, baseline_preds, ablated_preds, base_qwk, ablated_qwk).
-
-    Accepts two schemas:
-    1. evaluate_feature_ablation.py --save-per-example:
-       d["sae_reconstruction"]["per_example"] / d["modified_sae_reconstruction"]["per_example"]
-    2. run_causal_validation.py battery (single-run consolidation):
-       d["baseline"]["per_example"] / d["necessity"]["metrics"]["per_example"]
-    """
-    if "sae_reconstruction" in d and "modified_sae_reconstruction" in d:
-        b = d["sae_reconstruction"]
-        m = d["modified_sae_reconstruction"]
-        return (
-            np.asarray(b["per_example"]["targets"], dtype=np.int64),
-            np.asarray(b["per_example"]["predictions"], dtype=np.int64),
-            np.asarray(m["per_example"]["predictions"], dtype=np.int64),
-            b.get("qwk"), m.get("qwk"),
-        )
-    if "baseline" in d and "necessity" in d:
-        b = d["baseline"]
-        m = d["necessity"]["metrics"]
-        return (
-            np.asarray(b["per_example"]["targets"], dtype=np.int64),
-            np.asarray(b["per_example"]["predictions"], dtype=np.int64),
-            np.asarray(m["per_example"]["predictions"], dtype=np.int64),
-            b.get("qwk"), m.get("qwk"),
-        )
-    raise KeyError("Unrecognized per-example schema in results JSON.")
-
-
 def main() -> None:
     a = parse_args()
     d = json.loads(a.results.read_text())
-    t, base, mod, base_qwk, ablated_qwk = load_pairs(d)
+    before, after = d["baseline"], d["necessity"]["metrics"]
+    t = np.asarray(before["per_example"]["targets"], dtype=np.int64)
+    base = np.asarray(before["per_example"]["predictions"], dtype=np.int64)
+    mod = np.asarray(after["per_example"]["predictions"], dtype=np.int64)
     assert t.shape == base.shape == mod.shape, (t.shape, base.shape, mod.shape)
     n = int(t.shape[0])
 
@@ -101,8 +63,8 @@ def main() -> None:
         "bootstrap_samples": a.bootstrap_samples,
         "ci_level": a.ci,
         "seed": a.seed,
-        "sae_recon_qwk": base_qwk,
-        "ablated_qwk": ablated_qwk,
+        "sae_recon_qwk": before["qwk"],
+        "ablated_qwk": after["qwk"],
         "qwk_delta": pq,
         "qwk_ci_low": float(np.quantile(qa, alpha)),
         "qwk_ci_high": float(np.quantile(qa, 1.0 - alpha)),

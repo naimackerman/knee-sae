@@ -1,13 +1,8 @@
 #!/usr/bin/env python3
-"""Run the implemented Knee-SAE research pipeline with preflight verification.
+"""Run extraction, SAE training, fidelity and exemplar export in one command.
 
-Implemented stages:
-1. Preflight verification against the upstream Knee-xRAI fork checkpoint/data.
-2. Train-split ConvNeXt activation extraction for Stage 3 and Stage 4 hooks.
-3. Per-hook SAE training.
-4. Per-hook downstream loss/QWK recovery on validation/test splits.
-5. Per-hook top-activating exemplar JSONL export for clinician review.
-6. Optional contact-sheet rendering, and annotation-table creation.
+The original SAE (seed 0) was trained with this script. To rerun the experiments of the
+paper, use the make targets instead.
 """
 
 from __future__ import annotations
@@ -15,7 +10,6 @@ from __future__ import annotations
 import argparse
 import importlib
 import json
-import os
 import subprocess
 import sys
 from datetime import datetime
@@ -32,8 +26,7 @@ sys.path.insert(0, str(REPO_ROOT / "src"))
 from knee_sae.config import ensure_dir, expand_path, load_config
 from knee_sae.device import resolve_device
 from knee_sae.hooks import resolve_hook_modules, specs_from_config
-from knee_sae.patella_bridge import build_image_dataset, load_hybrid_model, model_uses_external_features
-
+from knee_sae.patella_bridge import load_grader
 
 
 def parse_args() -> argparse.Namespace:
@@ -41,7 +34,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--config", default=REPO_ROOT / "configs" / "local_mps.yaml")
     parser.add_argument("--run-name", default=None, help="Run directory name under output_dir/research_runs.")
     parser.add_argument("--run-dir", default=None, help="Explicit run directory; overrides --run-name.")
-    parser.add_argument("--hooks", nargs="+", default=["stage3", "stage4"])
+    parser.add_argument("--hooks", nargs="+", default=["stage4"])
     parser.add_argument("--train-split", default="train")
     parser.add_argument("--eval-splits", nargs="+", default=["val", "test"])
     parser.add_argument("--skip-existing", action="store_true", help="Reuse existing stage artifacts when present.")
@@ -115,7 +108,7 @@ def check_python_imports() -> dict[str, str]:
         try:
             module = importlib.import_module(module_name)
             results[module_name] = str(getattr(module, "__version__", "installed"))
-        except Exception as exc:  # pragma: no cover - report path
+        except Exception as exc:
             results[module_name] = f"missing or failed import: {exc}"
     return results
 
@@ -123,17 +116,6 @@ def check_python_imports() -> dict[str, str]:
 def count_split_images(data_root: Path, split: str) -> int:
     split_dir = data_root / split
     return sum(1 for grade in range(5) for _ in (split_dir / str(grade)).glob("*.png"))
-
-
-def inspect_feature_file(feature_dir: Path, split: str) -> dict[str, Any]:
-    path = feature_dir / f"{split}_features.npz"
-    result: dict[str, Any] = {"path": path, "exists": path.exists()}
-    if path.exists():
-        data = np.load(path)
-        result["features_shape"] = tuple(data["features"].shape)
-        result["image_ids_shape"] = tuple(data["image_ids"].shape)
-        result["labels_shape"] = tuple(data["labels"].shape) if "labels" in data.files else None
-    return result
 
 
 def capture_hook_shapes(model, hook_specs, device: torch.device) -> dict[str, Any]:
@@ -162,7 +144,6 @@ def preflight(cfg, args: argparse.Namespace, run_dir: Path) -> dict[str, Any]:
     patella_root = expand_path(cfg.patella_root)
     checkpoint_path = expand_path(cfg.checkpoint_path)
     data_root = expand_path(cfg.data_root)
-    feature_dir = expand_path(cfg.feature_dir)
     if None in (patella_root, checkpoint_path, data_root):
         raise ValueError("patella_root, checkpoint_path, and data_root must be configured.")
 
@@ -173,42 +154,33 @@ def preflight(cfg, args: argparse.Namespace, run_dir: Path) -> dict[str, Any]:
             "patella_root": patella_root,
             "checkpoint_path": checkpoint_path,
             "data_root": data_root,
-            "feature_dir": feature_dir,
         },
         "path_checks": {
             "patella_root_exists": patella_root.exists(),
             "patella_src_exists": (patella_root / "src").exists(),
             "checkpoint_exists": checkpoint_path.exists(),
             "data_root_exists": data_root.exists(),
-            "feature_dir_exists": feature_dir.exists() if feature_dir is not None else None,
-            "normalizer_stats_exists": (feature_dir / "normalizer_stats.npz").exists() if feature_dir is not None else None,
         },
         "splits": {},
-        "features": {},
         "status": "unknown",
         "warnings": [],
     }
 
     device = resolve_device(str(cfg.device))
     report["device"] = str(device)
-    model, checkpoint, model_cfg, _ = load_hybrid_model(patella_root, checkpoint_path, device)
-    uses_external_features = model_uses_external_features(model_cfg)
+    model, checkpoint = load_grader(patella_root, checkpoint_path, device)
+    model_cfg = checkpoint["hyper_parameters"]["model"]
 
     for split in sorted(set([args.train_split, *args.eval_splits])):
         report["splits"][split] = {"image_count": count_split_images(data_root, split)}
-        if uses_external_features and feature_dir is not None:
-            report["features"][split] = inspect_feature_file(feature_dir, split)
 
     checkpoint_model = {
-        "backbone": str(model_cfg.backbone),
-        "name": str(model_cfg.name),
-        "in_channels": int(model_cfg.in_channels),
-        "num_classes": int(model_cfg.num_classes),
-        "uses_external_features": bool(uses_external_features),
+        "backbone": str(model_cfg["backbone"]),
+        "name": str(model_cfg["name"]),
+        "in_channels": int(model_cfg["in_channels"]),
+        "num_classes": int(model_cfg["num_classes"]),
         "loss_type": str(model_cfg.get("loss_type", "soft_label")),
     }
-    if uses_external_features:
-        checkpoint_model["feature_dim"] = int(model_cfg.feature_dim)
     report["checkpoint_model"] = checkpoint_model
     report["checkpoint_epoch"] = checkpoint.get("epoch")
     report["checkpoint_global_step"] = checkpoint.get("global_step")
@@ -217,12 +189,8 @@ def preflight(cfg, args: argparse.Namespace, run_dir: Path) -> dict[str, Any]:
     requested_hook_specs = {hook: hook_specs[hook] for hook in args.hooks}
     report["hook_shapes"] = capture_hook_shapes(model, requested_hook_specs, device)
 
-    if str(model_cfg.backbone) != "convnext_tiny":
-        report["warnings"].append(
-            "The available checkpoint backbone is not ConvNeXt-Tiny; it is "
-            f"{model_cfg.backbone}. This is correct for preserving the current Path B checkpoint, "
-            "but it does not satisfy the prompt's Tiny wording unless a Tiny checkpoint is supplied."
-        )
+    if str(model_cfg["backbone"]) != "convnext_tiny":
+        report["warnings"].append(f"the paper uses convnext_tiny, not {model_cfg['backbone']}")
 
     train_count = report["splits"][args.train_split]["image_count"]
     if train_count != 5778:
@@ -232,23 +200,16 @@ def preflight(cfg, args: argparse.Namespace, run_dir: Path) -> dict[str, Any]:
 
     missing_required = [
         key for key, ok in report["path_checks"].items()
-        if key not in {"normalizer_stats_exists", "feature_dir_exists"} and not ok
-    ]
-    if uses_external_features and not report["path_checks"]["feature_dir_exists"]:
-        missing_required.append("feature_dir_exists")
-    missing_features = [
-        split for split, info in report["features"].items()
-        if not bool(info["exists"])
+        if not ok
     ]
     bad_imports = [
         module for module, version in report["python_imports"].items()
         if version.startswith("missing")
     ]
-    if missing_required or missing_features or bad_imports:
+    if missing_required or bad_imports:
         report["status"] = "blocked"
         report["blocked_reasons"] = {
             "missing_required_paths": missing_required,
-            "missing_feature_splits": missing_features,
             "bad_imports": bad_imports,
         }
     else:

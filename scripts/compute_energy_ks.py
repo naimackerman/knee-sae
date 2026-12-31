@@ -1,13 +1,5 @@
 #!/usr/bin/env python3
-"""Kolmogorov-Smirnov check that the energy-matched controls match the family.
-
-Reports the D and p quoted in the paper. Pools the ten control
-sets into one sample and tests it against the 102 joint-space latents' activation
-energy (``mean_mag_all``). Needs only numpy and two committed artifacts, so it
-runs on CPU in under a second.
-
-    python scripts/compute_energy_ks.py
-"""
+"""Kolmogorov-Smirnov test of whether the ten control sets match the family in energy."""
 from __future__ import annotations
 
 import argparse

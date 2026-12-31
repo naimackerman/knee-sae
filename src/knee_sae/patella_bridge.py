@@ -1,4 +1,4 @@
-"""Compatibility layer for the upstream Knee-xRAI fork codebase."""
+"""Load the KL grader and its images from the Knee-xRAI fork."""
 
 from __future__ import annotations
 
@@ -33,40 +33,26 @@ def _checkpoint_model_cfg(checkpoint: dict[str, Any]) -> DictConfig:
     return cfg
 
 
-def model_uses_external_features(model_cfg: DictConfig) -> bool:
-    """Return whether the checkpoint model expects handcrafted feature vectors."""
-    architecture = str(model_cfg.get("architecture", "")).lower()
-    if architecture == "image_only":
-        return False
-    return "feature_dim" in model_cfg
-
-
-def load_hybrid_model(
+def load_grader(
     patella_root: str | Path,
     checkpoint_path: str | Path,
     device: torch.device,
-    strict: bool = True,
 ):
-    """Load a trained KL checkpoint with pretrained fetch disabled."""
+    """Load the trained image-only grader, frozen and in evaluation mode."""
     add_patella_root(patella_root)
+    from src.models.kl_image import ImageOnlyKLClassifier
     from src.utils.checkpoints import extract_model_state_dict, load_checkpoint
 
     checkpoint = load_checkpoint(checkpoint_path, map_location="cpu")
     model_cfg = _checkpoint_model_cfg(checkpoint)
-    if model_uses_external_features(model_cfg):
-        from src.models.kl_hybrid import HybridKLClassifier
-
-        model = HybridKLClassifier(model_cfg)
-    else:
-        from src.models.kl_image import ImageOnlyKLClassifier
-
-        model = ImageOnlyKLClassifier(model_cfg)
-    state_dict = extract_model_state_dict(checkpoint)
-    load_result = model.load_state_dict(state_dict, strict=strict)
+    if model_cfg.get("architecture") != "image_only":
+        raise ValueError("only the image-only grader is supported")
+    model = ImageOnlyKLClassifier(model_cfg)
+    model.load_state_dict(extract_model_state_dict(checkpoint))
     model.eval().to(device)
     for parameter in model.parameters():
         parameter.requires_grad = False
-    return model, checkpoint, model_cfg, load_result
+    return model, checkpoint
 
 
 def build_image_dataset(
@@ -90,28 +76,3 @@ def build_image_dataset(
         preprocess_cfg.preprocessing.clahe.eval_clip_limit = float(eval_clip_limit)
     transform = get_train_transforms(preprocess_cfg) if use_train_transforms else get_eval_transforms(preprocess_cfg)
     return KLDataset(str(data_root), split=split, transform=transform)
-
-
-def build_hybrid_dataset(
-    patella_root: str | Path,
-    checkpoint: dict[str, Any],
-    data_root: str | Path,
-    split: str,
-    features_npz: str | Path,
-    normalizer_stats_path: str | Path | None = None,
-):
-    """Build the upstream KLHybridDataset for downstream loss recovery."""
-    add_patella_root(patella_root)
-    from src.data.kl_dataset import KLHybridDataset
-    from src.data.transforms import get_eval_transforms
-
-    preprocess_cfg = OmegaConf.create({"preprocessing": checkpoint["hyper_parameters"]["preprocessing"]})
-    transform = get_eval_transforms(preprocess_cfg)
-    return KLHybridDataset(
-        str(data_root),
-        split=split,
-        features_npz=str(features_npz),
-        transform=transform,
-        normalize_features=True,
-        normalizer_stats_path=normalizer_stats_path,
-    )

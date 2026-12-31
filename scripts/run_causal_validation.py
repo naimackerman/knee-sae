@@ -1,20 +1,8 @@
 #!/usr/bin/env python3
-"""Run the full causal-validation suite on one SAE feature family.
+"""Causal tests of one latent family in the SAE it was annotated in.
 
-Necessity (zero-ablation), energy-matched random controls, sufficiency
-(keep-only vs random), counterfactual robustness (sparsity-respecting mean
-substitution), and dose-response over nested subsets -- all in a single model
-load. Writes one JSON with the raw metrics and the paper effect-size
-framing.
-
-Example
--------
-python scripts/run_causal_validation.py \
-    --sae-checkpoint outputs/research_runs/cuda_stage4_cached_new/sae_runs/stage4_x8/best.pt \
-    --feature-groups results/feature_groups.json \
-    --stage stage4 --group joint_space_contour \
-    --latent-stats results/latent_stats.npz \
-    --split test --output outputs/causal_validation.json
+Necessity (zero-ablation), energy-matched random controls, sufficiency (keep-only)
+and mean substitution. Writes one JSON file with the raw metrics and effect sizes.
 """
 
 from __future__ import annotations
@@ -27,7 +15,7 @@ import sys
 import time
 from pathlib import Path
 
-# Must be set before any CUDA/cuBLAS initialization for deterministic matmuls.
+# Must be set before CUDA starts.
 os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
 
 import numpy as np
@@ -40,10 +28,9 @@ sys.path.insert(0, str(REPO_ROOT))
 from knee_sae.config import expand_path, load_config
 from knee_sae.device import resolve_device
 from knee_sae.hooks import resolve_hook_modules, specs_from_config
-from knee_sae.patella_bridge import load_hybrid_model
+from knee_sae.patella_bridge import load_grader
 from knee_sae.sae import load_sae
 
-# Reuse the single-family evaluation machinery -- do not duplicate it.
 from scripts.evaluate_feature_ablation import (
     build_criterion,
     build_loader,
@@ -70,11 +57,6 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--n-random-suff", type=int, default=5, help="Random keep-only families.")
     p.add_argument("--tol-pct", type=float, default=5.0, help="Energy percentile match window.")
     p.add_argument("--seed", type=int, default=0)
-    p.add_argument(
-        "--dose-sizes",
-        default="5,10,25,50,100",
-        help="Comma list of nested subset sizes for dose-response (family size appended).",
-    )
     p.add_argument("--recon-gap", type=float, default=-0.0019, help="SAE reconstruction QWK gap.")
     p.add_argument("--output", default=str(REPO_ROOT / "outputs" / "causal_validation.json"))
     p.add_argument("overrides", nargs="*", help="OmegaConf dotlist overrides.")
@@ -86,8 +68,6 @@ def main() -> None:
     cfg = load_config(args.config, args.overrides)
     device = resolve_device(str(cfg.device))
 
-    # ---- lock determinism so the point estimate and its bootstrap CI come ---
-    # ---- from the identical forward pass (single-run consolidation) ---------
     random.seed(args.seed)
     np.random.seed(args.seed)
     torch.manual_seed(args.seed)
@@ -102,10 +82,9 @@ def main() -> None:
     if None in (patella_root, checkpoint_path):
         raise ValueError("patella_root and checkpoint_path are required.")
 
-    # ---- one model + SAE + loader load, reused across all experiments -------
-    model, checkpoint, model_cfg, _ = load_hybrid_model(patella_root, checkpoint_path, device)
+    model, checkpoint = load_grader(patella_root, checkpoint_path, device)
     criterion = build_criterion(patella_root, checkpoint, device)
-    loader, uses_external = build_loader(cfg, checkpoint, model_cfg, args.split, args.max_images, device)
+    loader = build_loader(cfg, checkpoint, args.split, args.max_images, device)
 
     sae, sae_checkpoint = load_sae(expand_path(args.sae_checkpoint), device)
     hook_name = str(sae_checkpoint["hook_name"])
@@ -114,16 +93,15 @@ def main() -> None:
         model.image_encoder, {hook_name: hook_specs[hook_name]}
     )[hook_name]
 
-    # ---- feature family + energy stats --------------------------------------
     js_ids = cval.load_feature_family(args.feature_groups, args.stage, args.group)
     stats = np.load(args.latent_stats)
-    mean_mag_all = stats["mean_mag_all"]  # sparsity-respecting energy proxy
+    mean_mag_all = stats["mean_mag_all"]
     latent_dim = int(sae.latent_dim)
 
     def run(selected=(), mode: str | None = None, means: np.ndarray | None = None,
             save_per_example: bool = False) -> dict:
         with cval.hooked(module, cval.sae_hook(sae, mode, selected, means)):
-            return evaluate(model, loader, criterion, device, uses_external,
+            return evaluate(model, loader, criterion, device,
                             save_per_example=save_per_example)
 
     t_start = time.time()
@@ -146,7 +124,6 @@ def main() -> None:
     qb = base["qwk"]
     out["baseline"] = base
 
-    # 1. Necessity -----------------------------------------------------------
     nec = run(js_ids, "zero", save_per_example=True)
     out["necessity"] = {
         **cval.relative_effect(qb, nec["qwk"]),
@@ -155,7 +132,6 @@ def main() -> None:
         "metrics": nec,
     }
 
-    # 2. Energy-matched controls --------------------------------------------
     ctrl_sets = cval.energy_matched_controls(
         js_ids, mean_mag_all, args.n_control, args.seed, args.tol_pct
     )
@@ -170,11 +146,6 @@ def main() -> None:
         "control_sets": [s.tolist() for s in ctrl_sets],
     }
 
-    # 3. Sufficiency (keep-only) --------------------------------------------
-    # The random keep-only families are energy-matched to the joint-space family
-    # (same size, matched activation-energy percentile), so a keep-JS vs
-    # keep-random contrast is not confounded by how active the kept latents are
-    # -- matches the paper's "random energy-matched latents."
     keep_tgt = run(js_ids, "keep-only")
     suff_sets = cval.energy_matched_controls(
         js_ids, mean_mag_all, args.n_random_suff, args.seed + 1, args.tol_pct
@@ -189,33 +160,14 @@ def main() -> None:
         "keep_target_metrics": keep_tgt,
     }
 
-    # 4. Counterfactual robustness (sparsity-respecting mean) ---------------
+    # The mean over all tokens, zeros included, keeps the substituted activation small.
     cf = run(js_ids, "mean", mean_mag_all)
     out["counterfactual"] = {
         **cval.relative_effect(qb, cf["qwk"]),
         "ratio_to_control_sd": abs(cf["qwk"] - qb) / out["control"]["control_sd"]
         if out["control"]["control_sd"]
         else float("inf"),
-        "note": "mean_mag_all (mean over ALL tokens) respects sparsity; "
-        "mean-over-active forces constant firing and is invalid.",
         "metrics": cf,
-    }
-
-    # 5. Dose-response over nested subsets ----------------------------------
-    # Rank the family by activation energy (mean_mag_all) descending, so top-k
-    # is the k most active latents -- matches the paper's "ranked by
-    # feature activation." js_ids is latent-id-sorted, which is NOT that order.
-    js_by_energy = sorted(js_ids, key=lambda i: float(mean_mag_all[i]), reverse=True)
-    dose_sizes = [int(x) for x in args.dose_sizes.split(",") if x.strip()]
-    dose_sizes = [k for k in dose_sizes if k < len(js_ids)] + [len(js_ids)]
-    dose_deltas = []
-    for k in dose_sizes:
-        m = run(js_by_energy[:k], "zero")
-        dose_deltas.append(m["qwk"] - qb)
-        print(f"  dose top-{k}: dQWK={m['qwk'] - qb:+.4f}")
-    out["dose_response"] = {
-        **cval.classify_dose(dose_sizes, dose_deltas, out["control"]["control_sd"]),
-        "deltas": dose_deltas,
     }
 
     out["meta"]["runtime_sec"] = round(time.time() - t_start, 1)
@@ -233,8 +185,7 @@ def main() -> None:
         f"(effect {out['control']['ratio_to_sd']:.0f}x sd); "
         f"sufficiency keep-JS retains {out['sufficiency']['keep_target_retained']:.1%} "
         f"vs random {out['sufficiency']['keep_random_retained']:.1%}; "
-        f"counterfactual dQWK={out['counterfactual']['delta']:+.4f}; "
-        f"dose={out['dose_response']['label']}"
+        f"counterfactual dQWK={out['counterfactual']['delta']:+.4f}"
     )
 
 

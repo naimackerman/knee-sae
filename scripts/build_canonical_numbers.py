@@ -1,22 +1,7 @@
 #!/usr/bin/env python3
-"""Regenerate canonical_numbers.json from the committed per-example JSONs.
+"""Build canonical_numbers.json from the per-image results in results/predictions/.
 
-``canonical_numbers.json`` is the single source of truth the paper is
-built from. This script derives every value in it from the deterministic
-seed-0 outputs in ``results/predictions/`` -- the causal-test JSONs, the
-bootstrap-CI JSONs, and the fidelity JSONs -- so the file is a *derived*
-artifact rather than a hand-maintained one. Running it then running
-``verify_canonical.py`` is the full round trip: raw predictions -> canonical
-numbers -> checked against canonical + main.tex.
-
-Rounding matches the paper's reporting precision (4 dp for QWK/deltas,
-1 dp for percentages and large ratios). Because JSON drops trailing zeros,
-``0.8490`` serialises as ``0.849``; that is the same number.
-
-Usage
------
-    python scripts/build_canonical_numbers.py                  # -> canonical_numbers.json
-    python scripts/build_canonical_numbers.py --output /tmp/c.json --check
+Values are rounded to the precision used in the paper. ``--check`` compares without writing.
 """
 
 from __future__ import annotations
@@ -29,7 +14,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[1]
 POD = REPO_ROOT / "results" / "predictions"
 
-R4, R2, R1 = 4, 2, 1
+R4, R2, R1 = 4, 2, 1  # decimals
 
 
 def _load(name: str) -> dict:
@@ -39,7 +24,6 @@ def _load(name: str) -> dict:
 def build_split(split: str) -> dict:
     cv = _load(f"causal_validation_{split}.json")
     ci = _load(f"necessity_ci_{split}.json")
-    f3 = _load(f"fidelity_{split}_stage3.json")
     f4 = _load(f"fidelity_{split}_stage4.json")
 
     base = cv["baseline"]
@@ -47,7 +31,6 @@ def build_split(split: str) -> dict:
     ctl = cv["control"]
     suf = cv["sufficiency"]
     cf = cv["counterfactual"]
-    dose = cv["dose_response"]
 
     def r(x, nd):
         return round(float(x), nd)
@@ -93,19 +76,7 @@ def build_split(split: str) -> dict:
             "relative_pct": r(cf["relative_pct"], R1),
             "ratio_to_control_sd": r(cf["ratio_to_control_sd"], R1),
         },
-        "dose_response": {
-            "label": dose["label"],
-            "sizes": list(dose["sizes"]),
-            "deltas": [r(d, R4) for d in dose["deltas"]],
-            "control_band": r(dose["control_band"], R4),
-        },
         "fidelity_table2": {
-            "stage3": {
-                "full_qwk": r(f3["full"]["qwk"], R4),
-                "recon_qwk": r(f3["sae_reconstruction"]["qwk"], R4),
-                "delta_qwk": r(f3["qwk_delta"], R4),
-                "loss_recovery_ratio": r(f3["loss_recovery_ratio"], R4),
-            },
             "stage4": {
                 "full_qwk": r(f4["full"]["qwk"], R4),
                 "recon_qwk": r(f4["sae_reconstruction"]["qwk"], R4),
@@ -117,8 +88,6 @@ def build_split(split: str) -> dict:
 
 
 def build(meta_from: dict | None) -> dict:
-    # Preserve the human-authored _meta block if an existing file is passed in;
-    # only refresh the generated timestamp.
     meta = dict(meta_from) if meta_from else {}
     meta.setdefault("description",
                     "Canonical numbers for knee-sae paper. ALL values trace to "
@@ -156,7 +125,6 @@ def main() -> None:
         if a == b:
             print(f"OK  regenerated numbers match {args.output.name} exactly (ignoring _meta).")
             raise SystemExit(0)
-        # Report the first few differing leaf paths.
         diffs = []
 
         def walk(pa, x, y):

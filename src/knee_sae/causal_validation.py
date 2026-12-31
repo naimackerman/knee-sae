@@ -151,27 +151,3 @@ def sufficiency_contrast(
         if retained(rnd_mean)
         else float("inf"),
     }
-
-
-def classify_dose(sizes: Iterable[int], deltas: Iterable[float], control_sd: float) -> dict:
-    # Steps smaller than two control SDs count as a plateau.
-    sizes = np.asarray(list(sizes), float)
-    deltas = np.asarray(list(deltas), float)
-    o = np.argsort(sizes)
-    sizes, deltas = sizes[o], deltas[o]
-    band = 2.0 * control_sd
-    steps = np.diff(np.abs(deltas))
-    growing = steps > band
-    plateaued = np.abs(steps) <= band
-    if len(steps) and growing.all():
-        label = "monotone"
-    elif growing.any() and plateaued[len(plateaued) // 2 :].any():
-        label = "increases then saturates"
-    else:
-        label = "flat/noisy"
-    return {
-        "label": label,
-        "sizes": sizes.astype(int).tolist(),
-        "abs_deltas": np.abs(deltas).tolist(),
-        "control_band": band,
-    }

@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 """Compare every number reported in the paper with the stored result files.
 
-Also checks the superseded attribution results, which were selected on KL0 images only.
-
 Needs only the files in results/ (no GPU, model or images). Exits with status 1
 if a stored result does not round to the reported value.
 """
@@ -23,12 +21,11 @@ EXPERIMENTS = {
     "seed_replication/denovo": ("Sets chosen only for central activation", "make spatial"),
     "attribution_all_grades": ("Attribution sets and higher boundaries (Table I)", "make attribution"),
     "expected_grade": ("Sets selected by attribution to the expected grade", "make attribution"),
-    "mechanism_checks/": ("Error-restored family effect; superseded attribution sets (KL0 images only)", "make mechanism"),
+    "mechanism_checks/": ("Error-restored family effect", "make mechanism"),
     "subspace/": ("Subspace overlap of the clinician family", "make mechanism"),
-    "attribution/": ("Superseded attribution sets (KL0 images only)", "make attribution-kl0"),
+    "run_variation": ("Variation of QWK between runs", "ablate one latent set in two separate runs"),
     "matching_seed": ("Matching rules under identical conditions (Table II)", "make matching"),
     "original_dictionary": ("200 random sets and few-latent check on shared inputs", "make matching"),
-    "grade_boundaries": ("Superseded KL1/KL2 and KL2/KL3 sets (KL0 images only)", "make attribution-kl0"),
     "probe_baseline/": ("Supervised probe", "make probe"),
     "spatial_reid": ("Spatial centrality score (Fig. 2 caption)", "make spatial"),
     "energy_match_ks": ("Energy match of the control sets", "make spatial"),
@@ -114,47 +111,18 @@ def collect() -> list[tuple[str, str, float, float, int]]:
     src = "mechanism_checks/mechanism_checks_n10.json"
     checks = load(src)
     add(src, "family ablation, error restored", checks["per_seed"]["0"]["clinician"]["delta_error_restored"], -0.0602, 4)
-    for seed, recon, restored in ((0, -0.0307, -0.0401), (1, -0.0237, -0.0339), (2, -0.0168, -0.0163), (3, -0.0493, -0.0421)):
-        entry = checks["per_seed"][str(seed)]["attribution"]
-        add(src, f"seed {seed}, attribution set", entry["delta_recon"], recon, 4)
-        add(src, f"seed {seed}, attribution set, error restored", entry["delta_error_restored"], restored, 4)
     controls = checks["per_seed"]["0"]["controls_error_restored"]
     add(src, "error-restored controls, mean", controls["mean"], -0.0008, 4)
     add(src, "error-restored controls, SD", controls["sd"], 0.0014, 4)
     add(src, "family effect, error restored / control SD",
         checks["per_seed"]["0"]["clinician"]["ratio_error_restored_to_control_sd"], 43, 0)
-    for seed, ratio, decimals, share, share_restored in ((0, 28, 0, 71, 74), (1, 11, 0, 68, 67), (2, 3.7, 1, 65, 63), (3, 21, 0, 79, 78)):
-        entry = checks["per_seed"][str(seed)]["attribution"]
-        add(src, f"seed {seed}, attribution set / control SD", entry["ratio_error_restored_to_control_sd"], ratio, decimals)
-        add(src, f"seed {seed}, attribution set, % KL0 to KL1", 100 * entry["transition_recon"]["kl0_to_kl1_share"], share, 0)
-        add(src, f"seed {seed}, % KL0 to KL1, error restored",
-            100 * entry["transition_error_restored"]["kl0_to_kl1_share"], share_restored, 0)
-    for mode, value in (("delta_recon", -0.0299), ("delta_error_restored", -0.0308)):
-        add(src, f"seeds 1-3, attribution sets, mean {mode}",
-            np.mean([checks["per_seed"][s]["attribution"][mode] for s in "123"]), value, 4)
-    add(src, "attribution sets, most changes of 2+ grades", max(
-        v["attribution"][mode]["n_moved_ge2"] for v in checks["per_seed"].values()
-        for mode in ("transition_recon", "transition_error_restored")), 6, 0)
-    null = [p["null_mean"] for p in checks["attribution_principal_angles"]["pairs"].values()]
-    z = [p["z"] for p in checks["attribution_principal_angles"]["pairs"].values()]
-    add(src, "random overlap, minimum", min(null), 0.32, 2)
-    add(src, "random overlap, maximum", max(null), 0.35, 2)
-    add(src, "attribution overlap z, minimum", min(z), 14, 0)
-    add(src, "attribution overlap z, maximum", max(z), 21, 0)
     repeats = [checks["full_model_qwk"], *(v["error_restored_identity_qwk"] for v in checks["per_seed"].values())]
     add(src, "variation of QWK within one run", max(repeats) - min(repeats), 0.003, 3)
-    pairs = [p["mean_cos2"] for p in checks["attribution_principal_angles"]["pairs"].values()]
-    add(src, "attribution subspace overlap, minimum", min(pairs), 0.52, 2)
-    add(src, "attribution subspace overlap, maximum", max(pairs), 0.54, 2)
 
-    earlier = load("attribution/attr_seed2.json")["delta_qwk"]
-    add("attribution/attr_seed2.json", "seed 2, attribution set, earlier run", earlier, -0.0246, 4)
-    add("attribution/attr_seed2.json", "variation of QWK between runs",
-        abs(earlier - checks["per_seed"]["2"]["attribution"]["delta_recon"]), 0.008, 3)
+    src = "run_variation.json"
+    first, second = load(src)["delta_qwk"]
+    add(src, "variation of QWK between runs", abs(first - second), 0.008, 3)
     family = set(load("feature_groups.json")["stage4"]["joint_space_contour"]["feature_ids"])
-    shared = family & set(load("attribution/attr_seed0.json")["attribution_family"])
-    add("attribution/attr_seed0.json", "family latents in the attribution set", len(shared), 9, 0)
-
     for seed, argmax, argmax_p, energy, correlation, spared in (
             (1, -0.054, 0.07, 3.3, -0.07, -0.052), (2, -0.055, 0.09, 3.7, 0.17, -0.055), (3, -0.054, 0.02, 3.0, 0.45, -0.052)):
         src = f"matching_seed{seed}.json"
@@ -224,17 +192,6 @@ def collect() -> list[tuple[str, str, float, float, int]]:
         values = [100 * d["random_shift_kl0_to_kl1_share"][key] for d in expected]
         add(src, f"random shifts, % KL0 to KL1, {key}, lowest seed", min(values), low, 0)
         add(src, f"random shifts, % KL0 to KL1, {key}, highest seed", max(values), high, 0)
-
-    src = "grade_boundaries.json"
-    shares = [entry["share_at_boundary"][0] for d in load(src)["dictionaries"].values()
-              for m in ("KL1/KL2", "KL2/KL3") for entry in (d["margins"][m][k] for k in ("reconstruction", "error_restored"))]
-    add(src, "other-margin sets, KL0/KL1 share, minimum", min(shares), 0.64, 2)
-    add(src, "other-margin sets, KL0/KL1 share, maximum", max(shares), 0.84, 2)
-
-    overlap = list(chain.from_iterable((d["shared_with_kl01"][m] for m in ("KL1/KL2", "KL2/KL3"))
-                                       for d in load(src)["dictionaries"].values()))
-    add(src, "latents shared with the KL0/KL1 set, minimum", min(overlap), 56, 0)
-    add(src, "latents shared with the KL0/KL1 set, maximum", max(overlap), 76, 0)
 
     src = "original_dictionary.json"
     original = load(src)

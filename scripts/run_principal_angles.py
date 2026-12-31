@@ -1,21 +1,16 @@
 #!/usr/bin/env python3
-"""Subspace-level transfer test for the joint-space feature family.
+"""Compare the subspaces spanned by the clinician family and by its cosine matches.
 
-Tests whether nearest-cosine (elementwise) matching fails while the
-family's *subspace* survives retraining. Compares the seed-0 clinician
-family's decoder span against its transferred image in each retrained
-dictionary, using principal angles, against two nulls:
-
-  random null     -- random 102-latent sets in the target dictionary
-  selection null  -- a random 102-latent "family" in seed 0, transferred by the
-                     SAME nearest-cosine rule; this is the fair null, because
-                     the real matched set was itself selected for cosine
-                     similarity and so is biased upward.
-
-Usage:  python3 scripts/run_principal_angles.py [--draws 50]
-Writes: results/subspace/principal_angles.json
+Overlap is the mean squared cosine of the principal angles. The selection null transfers
+random seed-0 sets with the same matching rule, because matching by cosine raises the
+overlap by itself. Writes results/subspace/principal_angles.json.
 """
-import argparse, json, os, numpy as np, torch
+import argparse
+import json
+import os
+
+import numpy as np
+import torch
 
 REF = "outputs/research_runs/cuda_stage4_cached_new/sae_runs/stage4_x8/best.pt"
 SEED = "outputs/seed_replication/seed{}/sae_runs/stage4_x8/best.pt"
@@ -23,7 +18,7 @@ SEED = "outputs/seed_replication/seed{}/sae_runs/stage4_x8/best.pt"
 
 def decoder(path):
     ck = torch.load(path, map_location="cpu", weights_only=False)
-    W = ck["model_state_dict"]["decoder.weight"].float().numpy()      # (768, n_latent)
+    W = ck["model_state_dict"]["decoder.weight"].float().numpy()
     return W / (np.linalg.norm(W, axis=0, keepdims=True) + 1e-12)
 
 
@@ -37,7 +32,6 @@ def cos_angles(Qa, Qb):
 
 
 def overlap(Qa, Qb):
-    """Mean squared cosine of principal angles: fraction of Qa's energy in Qb."""
     return float((cos_angles(Qa, Qb) ** 2).mean())
 
 

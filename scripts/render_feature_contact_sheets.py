@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render visual contact sheets from exported SAE feature exemplars."""
+"""Render one contact sheet per latent, as shown to the surgeon."""
 
 from __future__ import annotations
 
@@ -7,7 +7,6 @@ import argparse
 import html
 import json
 import math
-import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -17,11 +16,9 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_GRID_SIZE_BY_HOOK = {
-    "stage3": (14, 14),
     "stage4": (7, 7),
 }
 RESAMPLE_LANCZOS = getattr(getattr(Image, "Resampling", Image), "LANCZOS")
-SIDE_TOKEN_RE = re.compile(r"(?:^|[_\\-\\s])([LR])(?:$|[_\\-\\s])", re.IGNORECASE)
 
 
 def parse_args() -> argparse.Namespace:
@@ -40,9 +37,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--image-size", type=int, default=224, help="Rendered image size in pixels.")
     parser.add_argument(
         "--tile-mode",
-        choices=["full", "patch", "full-inset"],
+        choices=["full", "full-inset"],
         default="full",
-        help="Render full image tiles, localized grid-cell patches, or full images with a zoomed inset.",
+        help="Render full images, or full images with a zoomed inset.",
     )
     parser.add_argument("--patch-scale", type=float, default=2.5, help="Patch side length as a multiple of the activation cell size.")
     parser.add_argument("--inset-size", type=int, default=92, help="Inset side length for --tile-mode full-inset.")
@@ -57,20 +54,6 @@ def parse_args() -> argparse.Namespace:
         help="Choose examples by activation rank or interleave high-activation left/right examples.",
     )
     parser.add_argument("--skip-empty-features", action="store_true", help="Skip features after all examples are filtered out.")
-    parser.add_argument(
-        "--font-scale",
-        type=float,
-        default=1.0,
-        help="Multiply all text sizes on the sheet. Use >1 when the sheet will be "
-             "reproduced small (e.g. a two-column figure) and labels must stay legible.",
-    )
-    parser.add_argument(
-        "--path-replace",
-        default=None,
-        help="Remap exemplar image paths as OLD=NEW. Exemplar JSONL records store "
-             "absolute paths from the machine that exported them, so re-rendering "
-             "elsewhere needs the prefix rewritten.",
-    )
     parser.add_argument(
         "--skip-inactive",
         action="store_true",
@@ -186,9 +169,6 @@ def infer_knee_side_from_text(text: str) -> str:
         return "left"
     if stem.endswith("R"):
         return "right"
-    match = SIDE_TOKEN_RE.search(stem)
-    if match:
-        return "left" if match.group(1).upper() == "L" else "right"
     return "unknown"
 
 
@@ -370,8 +350,6 @@ def prepare_tile(
         return missing_image_tile(image_path, image_size, missing_font)
 
     bbox = cell_bbox(source.size[0], source.size[1], grid_y, grid_x, grid_height, grid_width)
-    if tile_mode == "patch":
-        source, bbox = crop_patch_around_bbox(source, bbox, patch_scale)
     source_size = source.size
     tile = source.resize((image_size, image_size), RESAMPLE_LANCZOS)
     tile = overlay_bbox(tile, bbox, source_size)
@@ -426,7 +404,6 @@ def render_feature_sheet(
     patch_scale: float,
     inset_size: int,
     example_selection: str,
-    font_scale: float = 1.0,
 ) -> dict[str, Any]:
     examples = list(record.get("examples", []))
     grid_h, grid_w = resolve_grid_size(record, grid_height, grid_width)
@@ -435,13 +412,10 @@ def render_feature_sheet(
     columns = max(1, columns)
     rows = max(1, math.ceil(len(examples) / columns))
 
-    fs = float(font_scale)
     padding = 14
     gap = 14
-    # Text bands must grow with the fonts, or a scaled-up title/caption overruns
-    # the image tiles below it.
-    caption_height = round(78 * max(1.0, fs))
-    header_height = round(64 * max(1.0, fs)) + round(18 * max(0.0, fs - 1.0))
+    caption_height = 78
+    header_height = 64
     cell_width = image_size + padding * 2
     cell_height = image_size + caption_height + padding * 2
     sheet_width = columns * cell_width + (columns - 1) * gap
@@ -449,10 +423,10 @@ def render_feature_sheet(
 
     sheet = Image.new("RGB", (sheet_width, sheet_height), "white")
     draw = ImageDraw.Draw(sheet)
-    title_font = load_font(max(1, round(22 * fs)), bold=True)
-    label_font = load_font(max(1, round(14 * fs)), bold=True)
-    body_font = load_font(max(1, round(13 * fs)))
-    small_font = load_font(max(1, round(12 * fs)))
+    title_font = load_font(22, bold=True)
+    label_font = load_font(14, bold=True)
+    body_font = load_font(13)
+    small_font = load_font(12)
 
     feature_id = int(record.get("feature_id", -1))
     hook_name = str(record.get("hook_name", "unknown"))
@@ -462,13 +436,13 @@ def render_feature_sheet(
     draw.text((0, 0), f"Feature {feature_id} - {hook_name}", font=title_font, fill=(15, 23, 42))
     draw_wrapped_text(
         draw,
-        (0, round(32 * fs)),
+        (0, 32),
         f"{active_label} - grid {grid_h}x{grid_w} - {len(examples)} examples - sides: {side_summary(counts)}",
         body_font,
         (71, 85, 105),
         sheet_width,
         max_lines=2,
-        line_height=round(16 * fs),
+        line_height=16,
     )
 
     for rank, example in enumerate(examples, start=1):
@@ -502,20 +476,20 @@ def render_feature_sheet(
         side = infer_knee_side(example)
         draw.text((image_x, caption_y), f"#{rank} act={activation:.4f} KL={kl_label}", font=label_font, fill=(15, 23, 42))
         draw.text(
-            (image_x, caption_y + round(22 * fs)),
+            (image_x, caption_y + 22),
             f"side={side} grid=({grid_y_value},{grid_x_value})",
             font=small_font,
             fill=(71, 85, 105),
         )
         draw_wrapped_text(
             draw,
-            (image_x, caption_y + round(42 * fs)),
+            (image_x, caption_y + 42),
             image_id,
             small_font,
             (71, 85, 105),
             image_size,
             max_lines=2,
-            line_height=round(14 * fs),
+            line_height=14,
         )
 
     filename = f"feature_{feature_id:04d}.png"
@@ -613,13 +587,6 @@ def main() -> None:
             args.min_activation,
             args.border_margin,
         )
-        if args.path_replace:
-            # Exemplar JSONL stores absolute paths from the exporting machine.
-            old, _, new = args.path_replace.partition("=")
-            for _ex in record.get("examples", []):
-                _p = str(_ex.get("image_path", ""))
-                if old and _p.startswith(old):
-                    _ex["image_path"] = new + _p[len(old):]
         if args.skip_empty_features and not filtered_examples:
             continue
         rendered.append(
@@ -637,7 +604,6 @@ def main() -> None:
                 patch_scale=args.patch_scale,
                 inset_size=args.inset_size,
                 example_selection=args.example_selection,
-                font_scale=args.font_scale,
             )
         )
 

@@ -22,10 +22,8 @@ from knee_sae.hooks import resolve_hook_modules, specs_from_config
 from knee_sae.metrics import quadratic_weighted_kappa
 from knee_sae.patella_bridge import (
     add_patella_root,
-    build_hybrid_dataset,
     build_image_dataset,
-    load_hybrid_model,
-    model_uses_external_features,
+    load_grader,
 )
 from knee_sae.sae import load_sae
 
@@ -43,11 +41,6 @@ def parse_args() -> argparse.Namespace:
         "--save-per-example",
         action="store_true",
         help="Store per-image targets and predictions for paired bootstrap confidence intervals.",
-    )
-    parser.add_argument(
-        "--save-example-paths",
-        action="store_true",
-        help="When --save-per-example is set, also store dataset paths for auditing.",
     )
     parser.add_argument("overrides", nargs="*", help="OmegaConf dotlist overrides.")
     return parser.parse_args()
@@ -85,44 +78,34 @@ def build_criterion(patella_root: Path, checkpoint: dict, device: torch.device):
     return SoftLabelCELoss(num_classes=5, sigma=0.5).to(device)
 
 
+def qwk_change(after: dict, before: dict) -> float | None:
+    """None if QWK is undefined, as when every image has the same grade."""
+    return None if None in (after["qwk"], before["qwk"]) else float(after["qwk"] - before["qwk"])
+
+
 def evaluate(
     model,
     loader,
     criterion,
     device: torch.device,
-    uses_external_features: bool,
     save_per_example: bool = False,
-    save_example_paths: bool = False,
-) -> dict[str, float | int | list[int] | dict[str, list[int] | list[str]]]:
+) -> dict:
     losses: list[float] = []
     predictions: list[np.ndarray] = []
     targets: list[np.ndarray] = []
-    paths: list[str] = []
     with torch.inference_mode():
-        for batch in loader:
-            if uses_external_features:
-                images, features, labels = batch
-                batch_paths = None
-            else:
-                images, labels, batch_paths = batch
-                features = None
+        for images, labels, _paths in loader:
             images = images.to(device, non_blocking=device.type == "cuda")
             labels = labels.to(device, non_blocking=device.type == "cuda")
-            if uses_external_features:
-                features = features.to(device, non_blocking=device.type == "cuda")
-                logits = model(images, features)
-            else:
-                logits = model(images)
+            logits = model(images)
             loss = criterion(logits, labels)
             losses.append(float(loss.detach().cpu()))
             predictions.append(predict_from_logits(logits).detach().cpu().numpy())
             targets.append(labels.detach().cpu().numpy())
-            if save_per_example and save_example_paths and batch_paths is not None:
-                paths.extend(str(path) for path in batch_paths)
 
     y_pred = np.concatenate(predictions)
     y_true = np.concatenate(targets)
-    metrics: dict[str, float | int | list[int] | dict[str, list[int] | list[str]]] = {
+    metrics = {
         "loss": float(np.mean(losses)),
         "qwk": quadratic_weighted_kappa(y_true, y_pred),
         "accuracy": float((y_true == y_pred).mean()),
@@ -131,52 +114,34 @@ def evaluate(
         "target_counts": np.bincount(y_true, minlength=5).astype(int).tolist(),
     }
     if save_per_example:
-        per_example: dict[str, list[int] | list[str]] = {
+        metrics["per_example"] = {
             "targets": y_true.astype(int).tolist(),
             "predictions": y_pred.astype(int).tolist(),
         }
-        if paths:
-            per_example["paths"] = paths
-        metrics["per_example"] = per_example
     return metrics
 
 
-def build_loader(cfg, checkpoint: dict, model_cfg, split: str, max_images: int | None, device: torch.device):
+def build_loader(cfg, checkpoint: dict, split: str, max_images: int | None, device: torch.device):
     patella_root = expand_path(cfg.patella_root)
     data_root = expand_path(cfg.data_root)
-    feature_dir = expand_path(cfg.feature_dir)
     if patella_root is None or data_root is None:
         raise ValueError("patella_root and data_root are required.")
-    uses_external_features = model_uses_external_features(model_cfg)
-    if uses_external_features:
-        if feature_dir is None:
-            raise ValueError("feature_dir is required for hybrid checkpoints that use external features.")
-        dataset = build_hybrid_dataset(
-            patella_root=patella_root,
-            checkpoint=checkpoint,
-            data_root=data_root,
-            split=split,
-            features_npz=feature_dir / f"{split}_features.npz",
-            normalizer_stats_path=feature_dir / "normalizer_stats.npz",
-        )
-    else:
-        dataset = build_image_dataset(
-            patella_root=patella_root,
-            checkpoint=checkpoint,
-            data_root=data_root,
-            split=split,
-            use_train_transforms=False,
-        )
+    dataset = build_image_dataset(
+        patella_root=patella_root,
+        checkpoint=checkpoint,
+        data_root=data_root,
+        split=split,
+        use_train_transforms=False,
+    )
     if max_images is not None:
         dataset = Subset(dataset, range(min(max_images, len(dataset))))
-    loader = DataLoader(
+    return DataLoader(
         dataset,
         batch_size=int(cfg.loss_recovery.batch_size),
         shuffle=False,
         num_workers=int(cfg.loss_recovery.num_workers),
         pin_memory=device.type == "cuda",
     )
-    return loader, uses_external_features
 
 
 def main() -> None:
@@ -190,9 +155,9 @@ def main() -> None:
     if None in (patella_root, checkpoint_path, output_dir):
         raise ValueError("patella_root, checkpoint_path, and output_dir are required.")
 
-    model, checkpoint, model_cfg, _ = load_hybrid_model(patella_root, checkpoint_path, device)
+    model, checkpoint = load_grader(patella_root, checkpoint_path, device)
     criterion = build_criterion(patella_root, checkpoint, device)
-    loader, uses_external_features = build_loader(cfg, checkpoint, model_cfg, args.split, args.max_images, device)
+    loader = build_loader(cfg, checkpoint, args.split, args.max_images, device)
 
     sae_path = expand_path(args.sae_checkpoint)
     if sae_path is None:
@@ -207,22 +172,12 @@ def main() -> None:
     module_path, module = resolve_hook_modules(model.image_encoder, {hook_name: hook_specs[hook_name]})[hook_name]
     print(f"Evaluating feature {args.mode} at image_encoder.{module_path} features={feature_ids}")
 
-    full_metrics = evaluate(
-        model,
-        loader,
-        criterion,
-        device,
-        uses_external_features,
-        args.save_per_example,
-        args.save_example_paths,
-    )
+    full_metrics = evaluate(model, loader, criterion, device, args.save_per_example)
 
     with hooked(module, sae_hook(sae)):
-        sae_reconstruction_metrics = evaluate(model, loader, criterion, device, uses_external_features,
-                                              args.save_per_example, args.save_example_paths)
+        sae_reconstruction_metrics = evaluate(model, loader, criterion, device, args.save_per_example)
     with hooked(module, sae_hook(sae, args.mode, feature_ids)):
-        ablated_metrics = evaluate(model, loader, criterion, device, uses_external_features,
-                                   args.save_per_example, args.save_example_paths)
+        ablated_metrics = evaluate(model, loader, criterion, device, args.save_per_example)
 
     result = {
         "checkpoint": str(checkpoint_path),
@@ -235,22 +190,11 @@ def main() -> None:
         "sae_reconstruction": sae_reconstruction_metrics,
         "modified_sae_reconstruction": ablated_metrics,
         "loss_delta_vs_full": float(ablated_metrics["loss"] - full_metrics["loss"]),
-        "qwk_delta_vs_full": float(ablated_metrics["qwk"] - full_metrics["qwk"])
-        if ablated_metrics["qwk"] is not None and full_metrics["qwk"] is not None
-        else None,
+        "qwk_delta_vs_full": qwk_change(ablated_metrics, full_metrics),
         "accuracy_delta_vs_full": float(ablated_metrics["accuracy"] - full_metrics["accuracy"]),
         "loss_delta_vs_sae_reconstruction": float(ablated_metrics["loss"] - sae_reconstruction_metrics["loss"]),
-        "qwk_delta_vs_sae_reconstruction": float(ablated_metrics["qwk"] - sae_reconstruction_metrics["qwk"])
-        if ablated_metrics["qwk"] is not None and sae_reconstruction_metrics["qwk"] is not None
-        else None,
+        "qwk_delta_vs_sae_reconstruction": qwk_change(ablated_metrics, sae_reconstruction_metrics),
         "accuracy_delta_vs_sae_reconstruction": float(ablated_metrics["accuracy"] - sae_reconstruction_metrics["accuracy"]),
-        # Backward-compatible aliases for older summaries. Prefer *_vs_full and
-        # *_vs_sae_reconstruction fields in new analysis.
-        "loss_delta": float(ablated_metrics["loss"] - full_metrics["loss"]),
-        "qwk_delta": float(ablated_metrics["qwk"] - full_metrics["qwk"])
-        if ablated_metrics["qwk"] is not None and full_metrics["qwk"] is not None
-        else None,
-        "accuracy_delta": float(ablated_metrics["accuracy"] - full_metrics["accuracy"]),
     }
 
     safe_features = args.feature_ids.replace(",", "_").replace("-", "to")

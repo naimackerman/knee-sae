@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Train an L1 Sparse Autoencoder on stored ConvNeXt activation tokens."""
+"""Train a sparse autoencoder on cached activation tokens."""
 
 from __future__ import annotations
 
@@ -39,7 +39,7 @@ class TensorActivationDataset(torch.utils.data.Dataset):
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", default=REPO_ROOT / "configs" / "local_mps.yaml")
-    parser.add_argument("--hook", default=None, help="Hook group to train on, e.g. stage3.")
+    parser.add_argument("--hook", default=None, help="Hook group to train on, e.g. stage4.")
     parser.add_argument("--activation-path", default=None, help="HDF5 activation file.")
     parser.add_argument("overrides", nargs="*", help="OmegaConf dotlist overrides.")
     return parser.parse_args()
@@ -128,7 +128,6 @@ def main() -> None:
     if activation_path is None or not activation_path.exists():
         raise FileNotFoundError(f"Activation file not found: {activation_path}")
 
-    # Seeds the weight initialisation and the batch order.
     torch.manual_seed(int(cfg.seed))
     np.random.seed(int(cfg.seed))
 

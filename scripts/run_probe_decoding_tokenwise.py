@@ -1,26 +1,8 @@
 #!/usr/bin/env python3
-"""KL0-vs-KL1 decoding with SAE latents computed per token, then mean-pooled.
+"""Separate KL0 from KL1 with a logistic regression on SAE latents or raw activations.
 
-Companion to ``run_probe_baseline.py`` experiment A. That script mean-pools the
-raw Stage-4 tokens first and then encodes the pooled vector through the SAE,
-which feeds the SAE an input it was never trained on (it was trained on single
-tokens). Here every token is encoded first and the sparse codes are then
-mean-pooled per image, which is how the SAE is used everywhere else in the paper.
-
-For comparison, the old pooled-then-encoded variant is recomputed in the same
-run, so the two can be read side by side.
-
-The computation uses numpy and scikit-learn. torch only loads the checkpoint.
-
-Example
--------
-python scripts/run_probe_decoding_tokenwise.py \
-  --train-acts outputs/research_runs/cuda_stage4_cached_new/activations/train_convnext_hooks.h5 \
-  --test-acts  outputs/probe_baseline/test_stage4.h5 \
-  --sae-checkpoint outputs/research_runs/cuda_stage4_cached_new/sae_runs/stage4_x8/best.pt \
-  --feature-groups results/feature_groups.json \
-  --latent-stats   results/latent_stats.npz \
-  --output results/probe_baseline/probe_decoding_tokenwise.json
+Every token is encoded, then the latents are averaged per image. Compares the clinician
+family, energy-matched random sets, all latents and the raw activations by test AUROC.
 """
 
 from __future__ import annotations
@@ -68,7 +50,6 @@ def parse_args() -> argparse.Namespace:
     return p.parse_args()
 
 
-# ------------------------------------------------------------------ SAE ---- #
 def encode(x: np.ndarray, We: np.ndarray, be: np.ndarray, k: int) -> np.ndarray:
     """TopK(ReLU(W_e x + b_e), k), matching SparseAutoencoder.encode."""
     pre = np.maximum(x @ We.T + be, 0.0)
@@ -80,7 +61,7 @@ def encode(x: np.ndarray, We: np.ndarray, be: np.ndarray, k: int) -> np.ndarray:
 
 
 def load_split(path: str, stage: str, We, be, k, chunk):
-    """Return raw-pooled X, SAE(pooled) Z_old, pooled SAE(token) Z_new, labels."""
+    """Image-mean activations, image-mean latents and KL grades."""
     with h5py.File(path, "r") as f:
         ds = f[f"{stage}/activations"]
         img_idx = f[f"{stage}/image_index"][:].astype(np.int64)
@@ -93,19 +74,16 @@ def load_split(path: str, stage: str, We, be, k, chunk):
         for i in range(0, ds.shape[0], chunk):
             x = ds[i : i + chunk].astype(np.float32)
             ii = img_idx[i : i + chunk]
-            # scatter-add rows into their images with a sparse indicator matrix
             S = sparse.csr_matrix((np.ones(len(ii)), (ii, np.arange(len(ii)))),
                                   shape=(n_img, len(ii)))
             raw_sum += S @ x
             lat_sum += S @ encode(x, We, be, k)
             cnt += np.bincount(ii, minlength=n_img)
     X = (raw_sum / np.maximum(cnt, 1)[:, None]).astype(np.float32)
-    Z_new = (lat_sum / np.maximum(cnt, 1)[:, None]).astype(np.float32)
-    Z_old = np.concatenate([encode(X[j : j + 512], We, be, k) for j in range(0, n_img, 512)])
-    return X, Z_old, Z_new, labels[:n_img]
+    Z = (lat_sum / np.maximum(cnt, 1)[:, None]).astype(np.float32)
+    return X, Z, labels[:n_img]
 
 
-# ------------------------------------------------ same probe as the paper -- #
 def kl01_probe(Xtr, ytr, Xte, yte, seed=0) -> dict:
     mtr, mte = ytr <= 1, yte <= 1
     Xtr, ytr = Xtr[mtr], (ytr[mtr] == 1).astype(int)
@@ -128,9 +106,9 @@ def main() -> None:
     energy = np.load(a.latent_stats)["mean_mag_all"]
 
     print("encoding train tokens ...", flush=True)
-    Xtr, Zo_tr, Zn_tr, ytr = load_split(a.train_acts, a.stage, We, be, k, a.chunk)
+    Xtr, Ztr, ytr = load_split(a.train_acts, a.stage, We, be, k, a.chunk)
     print(f"  {Xtr.shape[0]} images ({time.time() - t0:.0f}s)\nencoding test tokens ...", flush=True)
-    Xte, Zo_te, Zn_te, yte = load_split(a.test_acts, a.stage, We, be, k, a.chunk)
+    Xte, Zte, yte = load_split(a.test_acts, a.stage, We, be, k, a.chunk)
     print(f"  {Xte.shape[0]} images ({time.time() - t0:.0f}s)", flush=True)
 
     ctrl = energy_matched_controls(js, energy, a.n_control, a.seed, 5.0)
@@ -138,19 +116,16 @@ def main() -> None:
                     "n_control": a.n_control, "seed": a.seed,
                     "n_train_images": int(len(ytr)), "n_test_images": int(len(yte))},
            "raw_channels": kl01_probe(Xtr, ytr, Xte, yte, a.seed)}
-    for tag, Ztr, Zte in [("pooled_then_encoded", Zo_tr, Zo_te),
-                          ("encoded_then_pooled", Zn_tr, Zn_te)]:
-        res = {"sae_all": kl01_probe(Ztr, ytr, Zte, yte, a.seed),
-               "sae_joint_space": kl01_probe(Ztr[:, js], ytr, Zte[:, js], yte, a.seed)}
-        aucs = [kl01_probe(Ztr[:, s], ytr, Zte[:, s], yte, a.seed)["auroc"] for s in ctrl]
-        res["sae_matched_random"] = {"auroc_mean": float(np.mean(aucs)),
-                                     "auroc_sd": float(np.std(aucs, ddof=1)),
-                                     "auroc_all": aucs}
-        res["n_dead_on_test_images"] = int((Zte.max(0) == 0).sum())
-        out[tag] = res
-        print(f"[{tag}] all={res['sae_all']['auroc']:.4f}  family={res['sae_joint_space']['auroc']:.4f}  "
-              f"matched-random={res['sae_matched_random']['auroc_mean']:.4f}"
-              f"±{res['sae_matched_random']['auroc_sd']:.4f}", flush=True)
+    aucs = [kl01_probe(Ztr[:, s], ytr, Zte[:, s], yte, a.seed)["auroc"] for s in ctrl]
+    res = {"sae_all": kl01_probe(Ztr, ytr, Zte, yte, a.seed),
+           "sae_joint_space": kl01_probe(Ztr[:, js], ytr, Zte[:, js], yte, a.seed),
+           "sae_matched_random": {"auroc_mean": float(np.mean(aucs)), "auroc_sd": float(np.std(aucs, ddof=1)),
+                                  "auroc_all": aucs},
+           "n_dead_on_test_images": int((Zte.max(0) == 0).sum())}
+    out["encoded_then_pooled"] = res
+    print(f"all={res['sae_all']['auroc']:.4f}  family={res['sae_joint_space']['auroc']:.4f}  "
+          f"matched-random={res['sae_matched_random']['auroc_mean']:.4f}"
+          f"±{res['sae_matched_random']['auroc_sd']:.4f}", flush=True)
     print(f"[raw 768-d] {out['raw_channels']['auroc']:.4f}")
     out["meta"]["runtime_sec"] = round(time.time() - t0, 1)
     Path(a.output).parent.mkdir(parents=True, exist_ok=True)

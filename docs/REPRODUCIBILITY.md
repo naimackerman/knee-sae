@@ -37,7 +37,7 @@ original SAE are inactive on the training images.
 
 `make verify` prints every number in the paper, the stored value, its file, and the
 command that reruns the experiment. It does not run the models. `make experiments`
-runs the commands below in order, in about 1.1 hours on an Apple M4, plus 1 hour for
+runs the commands below in order, in about 50 minutes on an Apple M4, plus 1 hour for
 each SAE that has to be trained.
 
 | Paper | Experiment | Command | Results | Needs | Time |
@@ -45,9 +45,8 @@ each SAE that has to be trained.
 | Section IV-A, Fig. 3 | Reconstruction, necessity, sufficiency, behavioral signature | `make reproduce` | `predictions/` | A, B, C | 15 min |
 | Table I, left | Decoder cosine matching in seeds 1–3 | `make seeds` | `seed_replication/` | A, B, C, D | 5 min per seed, or 1 h if the SAE must be trained |
 | Table I, right; Section IV | Attribution sets for every grade boundary, expected-grade check | `make attribution` | `attribution_all_grades.json`, `expected_grade.json` | A, B, D | 8 min |
-| Section IV | Error-restored family effect, subspace overlap of the family | `make mechanism` | `mechanism_checks/`, `subspace/` | A, B, C | 20 min |
+| Section IV | Error-restored family effect, subspace overlap of the family | `make mechanism` | `mechanism_checks/`, `subspace/` | A, B, C | 7 min |
 | Table II | Matching rules, 200 random sets, few-latent check | `make matching` | `matching_seed*.json`, `original_dictionary.json` | A, B, D | 5 min |
-| Superseded | Attribution sets selected on KL0 images only | `make attribution-kl0` | `attribution/`, `grade_boundaries.json` | A, B, C, D | 15 min |
 | Section IV-A | Supervised probe | `make probe` | `probe_baseline/` | A, B, C, D | 6 min |
 | Section V, Fig. 2 caption | Spatial score, energy match, centrally active sets | `make spatial` | `spatial_reid.json`, `energy_match_ks.json`, `seed_replication/denovo_*` | A, B, C, D | 10 min |
 
@@ -87,7 +86,7 @@ about 0.01 as noise.
 ## What a rerun gives
 
 We ran every `make` command below from a clean copy of the repository, starting from the
-public dataset and the Zenodo models (Apple M4, about 1.1 hours for `make experiments`).
+public dataset and the Zenodo models (Apple M4, about 50 minutes for `make experiments`).
 
 | Quantity | Published | Rerun |
 |---|---|---|
@@ -121,9 +120,8 @@ the effect stayed below 0.01.
   −0.058 to −0.006, although ablating it alone changes QWK by only −0.014.
 - The first version of the attribution analysis used the first 2,000 training images.
   The files are sorted by grade, so all of them were KL0. `study_attribution.py` uses
-  all 5,778 images and stops if a grade is missing. The old results are kept in
-  `attribution/`, `grade_boundaries.json` and the attribution entries of
-  `mechanism_checks/`, and `make verify` lists them as superseded.
+  all 5,778 images and stops if a grade is missing. The old scripts and results were
+  removed and can be found in commit `7460a94`.
 - The KL0→KL1 share of the changed predictions is weak evidence of a shared mechanism.
   Random activation shifts that change as many predictions have a median share of
   6% to 12%, but single shifts reach 92%.
@@ -152,7 +150,6 @@ the effect stayed below 0.01.
 | `mechanism_checks/` | `run_mechanism_checks.py` |
 | `attribution_all_grades.json` | `study_attribution.py` |
 | `expected_grade.json` | `study_expected_grade.py` |
-| `attribution/` (superseded) | `run_attribution_family_test.py` |
 | `seed_replication/seed_replication.json` | `run_seed_replication.py` |
 | `seed_replication/denovo_*.json` | `run_denovo_family_test.py` |
 | `subspace/` | `run_principal_angles.py` |
@@ -160,9 +157,9 @@ the effect stayed below 0.01.
 | `spatial_reid.json`, `energy_match_ks.json` | `make_spatial_reid_figure.py`, `compute_energy_ks.py` |
 | `original_dictionary.json` | `study_original_dictionary.py` |
 | `matching_seed*.json` | `study_matching_rules.py` |
-| `grade_boundaries.json` (superseded) | `study_grade_boundaries.py` |
 | `feature_groups.json` | clinician annotation (latent numbers only) |
 | `label_groups.json` | `evaluate_feature_ablation.py`, once per label group |
+| `run_variation.json` | one latent set ablated in two separate runs |
 | `latent_stats.npz`, `control_sets.json`, `causal_validation.json` | inputs shared by the experiments |
 
 `canonical_numbers.json` is built from `predictions/` by `make canonical`.

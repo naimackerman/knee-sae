@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""Does the clinician family's effect transfer to a retrained dictionary, and
-does the answer depend on how latents are matched?
+"""Transfer the clinician family to a retrained SAE with several matching rules.
 
 For one retrained dictionary this script
   1. carries the clinician family over with each matching rule and ablates it,

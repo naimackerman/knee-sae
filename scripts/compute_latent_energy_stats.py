@@ -1,21 +1,9 @@
 #!/usr/bin/env python3
-"""Accumulate per-latent activation statistics for the SAE over cached tokens.
+"""Activation statistics of every latent over the cached training tokens.
 
-Produces the energy proxy (``mean_mag_all``) that drives the energy-matched
-control-set construction and the sparsity-respecting counterfactual in the
-causal-validation suite, plus activation frequency and mean-when-active.
-
-Reads the cached hook activations HDF5 written by ``extract_activations`` and
-streams them through the SAE encoder in batches, so it never holds the full
-token matrix in memory.
-
-Example
--------
-python scripts/compute_latent_energy_stats.py \
-    --sae-checkpoint outputs/research_runs/cuda_stage4_cached_new/sae_runs/stage4_x8/best.pt \
-    --activations outputs/research_runs/cuda_stage4_cached_new/activations/train_convnext_hooks.h5 \
-    --dataset stage4/activations \
-    --output results/latent_stats.npz
+``mean_mag_all``, the mean over all tokens, is the energy used to match control sets and
+the value used in mean substitution. Also stores the firing frequency and the mean over
+active tokens.
 """
 
 from __future__ import annotations
@@ -39,12 +27,7 @@ def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--sae-checkpoint", required=True)
     p.add_argument("--activations", required=True, help="HDF5 of cached hook activations.")
-    p.add_argument(
-        "--dataset",
-        default=None,
-        help="HDF5 dataset path, e.g. 'stage4/activations'. "
-        "Defaults to '<stage>/activations' from the SAE hook_name.",
-    )
+    p.add_argument("--dataset", default="stage4/activations")
     p.add_argument("--batch-size", type=int, default=16384)
     p.add_argument("--output", default=str(REPO_ROOT / "results" / "latent_stats.npz"))
     return p.parse_args()
@@ -53,37 +36,22 @@ def parse_args() -> argparse.Namespace:
 def main() -> None:
     args = parse_args()
     device = torch.device("cpu")
-    sae, sae_checkpoint = load_sae(_expand(args.sae_checkpoint), device)
+    sae, _ = load_sae(_expand(args.sae_checkpoint), device)
     D = int(sae.latent_dim)
-
-    dataset = args.dataset
-    if dataset is None:
-        # hook_name like 'stages.3.blocks.2' -> stage index -> 'stage4/activations'
-        hook_name = str(sae_checkpoint["hook_name"])
-        stage_idx = None
-        for tok in hook_name.replace(".", " ").split():
-            if tok.isdigit():
-                stage_idx = int(tok)
-                break
-        if stage_idx is None:
-            raise ValueError(f"Could not infer dataset from hook_name={hook_name!r}; pass --dataset.")
-        dataset = f"stage{stage_idx + 1}/activations"
 
     n_active = torch.zeros(D, dtype=torch.float64)
     sum_mag = torch.zeros(D, dtype=torch.float64)
-    sum_sq = torch.zeros(D, dtype=torch.float64)
     n_tok = 0
     torch.set_grad_enabled(False)
     with h5py.File(args.activations, "r") as f:
-        acts = f[dataset]
+        acts = f[args.dataset]
         total = acts.shape[0]
         for i in range(0, total, args.batch_size):
             x = torch.from_numpy(acts[i : i + args.batch_size].astype(np.float32))
-            feats = sae.encode(x)  # (b, D) top-k sparse
+            feats = sae.encode(x)
             nz = feats > 0
             n_active += nz.sum(0).double()
             sum_mag += feats.sum(0).double()
-            sum_sq += (feats * feats).sum(0).double()
             n_tok += x.shape[0]
 
     freq = (n_active / n_tok).numpy()

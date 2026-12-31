@@ -63,33 +63,7 @@
       "relative_pct": -2.2,
       "ratio_to_control_sd": 7.8
     },
-    "dose_response": {
-      "label": "increases then saturates",
-      "sizes": [
-        5,
-        10,
-        25,
-        50,
-        100,
-        102
-      ],
-      "deltas": [
-        -0.0323,
-        -0.0482,
-        -0.0552,
-        -0.0554,
-        -0.056,
-        -0.056
-      ],
-      "control_band": 0.0048
-    },
     "fidelity_table2": {
-      "stage3": {
-        "full_qwk": 0.8542,
-        "recon_qwk": 0.8504,
-        "delta_qwk": -0.0038,
-        "loss_recovery_ratio": 0.9755
-      },
       "stage4": {
         "full_qwk": 0.8511,
         "recon_qwk": 0.8493,
@@ -145,33 +119,7 @@
       "relative_pct": -3.6,
       "ratio_to_control_sd": 6.7
     },
-    "dose_response": {
-      "label": "increases then saturates",
-      "sizes": [
-        5,
-        10,
-        25,
-        50,
-        100,
-        102
-      ],
-      "deltas": [
-        -0.0315,
-        -0.0437,
-        -0.0515,
-        -0.0539,
-        -0.0539,
-        -0.0539
-      ],
-      "control_band": 0.009
-    },
     "fidelity_table2": {
-      "stage3": {
-        "full_qwk": 0.8295,
-        "recon_qwk": 0.8352,
-        "delta_qwk": 0.0057,
-        "loss_recovery_ratio": 0.9761
-      },
       "stage4": {
         "full_qwk": 0.8318,
         "recon_qwk": 0.8326,

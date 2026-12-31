@@ -1,26 +1,7 @@
 #!/usr/bin/env python3
-"""Render the paper figure set from committed result files.
+"""Draw Fig. 2 (exemplars) and Fig. 3 (grade transitions) from the result files.
 
-Every number drawn here is read from a file under the repo -- nothing is
-hardcoded from the paper. The script prints a provenance line for each
-value it plots so a reader can compare the figures against the JSONs.
-
-Figures produced
-----------------
-fig_exemplars.png         Feature exemplars, one row per KL grade (5 x 4 knees)
-fig_transition_matrix.png Ablation grade-transition matrix
-
-Usage
------
-    python scripts/make_paper_figures.py                     # all figures
     python scripts/make_paper_figures.py --only transition
-    python scripts/make_paper_figures.py --out-dir /tmp/figs
-
-Exemplar rendering deliberately differs from
-``scripts/render_feature_contact_sheets.py`` (which produces the full 512-sheet
-browsing set): panels here are deduplicated to one per distinct knee and carry
-anonymized indices instead of dataset subject accessions, because these sheets
-are published.
 """
 
 from __future__ import annotations
@@ -39,13 +20,10 @@ import numpy as np
 from matplotlib.colors import LinearSegmentedColormap
 from matplotlib.patches import Rectangle
 
-# --------------------------------------------------------------------------
-# Configuration
-# --------------------------------------------------------------------------
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
-EXEMPLAR_JSONL = "outputs/exemplars/stage4_top16.jsonl"  # written by `make exemplars`
+EXEMPLAR_JSONL = "outputs/exemplars/stage4_top16.jsonl"
 FEATURE_GROUPS = "results/feature_groups.json"
 ENERGY_NPZ = "results/latent_stats.npz"
 IMAGE_ROOT = "kneexrai-fork/KneeXrayData/ClsKLData/kneeKL224_jsn_crop"
@@ -55,43 +33,23 @@ CAUSAL_TEST = "results/predictions/causal_validation_test.json"
 STAGE = "stage4"
 FAMILY = "joint_space_contour"
 
-# Stage-4 activation grid for 224 px inputs (7x7 tokens of 32 px).
-GRID_H, GRID_W = 7, 7
+GRID_W = 7
 IMAGE_PX = 224
-PATCH_SCALE = 1.0      # drawn token patch = one activation cell
-INSET_SCALE = 2.0      # inset shows this many patch widths
+PATCH_SCALE = 1.0      # patch side in token widths
+INSET_SCALE = 2.0      # inset field of view in patch widths
 INSET_FRAC = 0.42      # inset size as a fraction of the panel
 
-# Exemplar selection: one row per KL grade, four panels per row.
-#
-# The rule conditions on the grade of the *knee*, not on the purity of a
-# latent. An earlier version picked, per grade, the highest-energy family
-# member whose top-4 distinct knees were all of that grade; grade purity is
-# not a property the family-level claim needs, and requiring it selected
-# atypical latents -- the KL1 row it forced (latent 4269) peaked one token row
-# below the joint line, so the marked patch sat on subchondral bone rather
-# than on the joint space, and a clinical reader could not see the feature the
-# row was meant to illustrate.
-#
-# What is selected instead: for each grade, the strongest responses of any
-# family latent on knees of that grade whose peak token lies in the family's
-# modal token row (JOINT_ROW -- the row the tibiofemoral joint line falls in
-# for these joint-centred crops). At most MAX_PANELS_PER_LATENT panels come
-# from one latent, and no patient contributes twice. The modal-row restriction
-# is a presentation choice on an illustrative figure, not evidence: the
-# spatial claim itself is the row distribution over the whole family, which
-# render_exemplars prints so the caption can quote it.
+# Fig. 2 shows, for each grade, the strongest family activations on the joint line row,
+# with each patient used once and each latent at most twice.
 JOINT_ROW = 3
 MAX_PANELS_PER_LATENT = 2
 N_EXEMPLAR_PANELS = 4
 
-# Palette: the target family is the only thing that gets colour.
-C_FAMILY = "#c0392b"   # same red as the earlier figure set
+C_FAMILY = "#c0392b"
 C_TEXT = "#1a1a1a"
 
 
 def apply_style() -> None:
-    """Publication rcParams. Inlined so the repo script needs no extra deps."""
     plt.rcParams.update(
         {
             "figure.dpi": 200,
@@ -120,11 +78,6 @@ def apply_style() -> None:
             "legend.frameon": False,
         }
     )
-
-
-# --------------------------------------------------------------------------
-# Loading helpers
-# --------------------------------------------------------------------------
 
 
 def load_json(root: Path, rel: str) -> dict:
@@ -166,13 +119,7 @@ def patient_of(image_id: str) -> str:
 
 
 def family_token_pool(root: Path) -> dict[int, list[tuple[float, int, dict]]]:
-    """Every top-k token of every family latent, bucketed by the knee's grade.
-
-    The raw top-k list is per *token*, so one radiograph contributes several
-    neighbouring tokens of the same latent; the per-panel constraints in
-    select_grade_rows are what stop that from turning into four panels of the
-    same knee or the same latent.
-    """
+    """Strongest tokens of the family latents, grouped by the grade of the knee."""
     fam = set(family_ids(root))
     pool: dict[int, list[tuple[float, int, dict]]] = {g: [] for g in range(5)}
     for fid, examples in load_exemplar_records(root, fam).items():
@@ -183,32 +130,8 @@ def family_token_pool(root: Path) -> dict[int, list[tuple[float, int, dict]]]:
     return pool
 
 
-def family_row_stats(root: Path) -> tuple[dict[int, float], dict[int, float]]:
-    """Where the family's responses sit vertically, as row shares.
-
-    Two views: the share of family latents whose single strongest token falls
-    in each token row, and the share of all their top-k tokens. This is the
-    quantitative form of the spatial claim the exemplar figure illustrates.
-    """
-    fam = family_ids(root)
-    records = load_exemplar_records(root, set(fam))
-    peak = {r: 0 for r in range(GRID_H)}
-    allrows = {r: 0 for r in range(GRID_H)}
-    n_tok = 0
-    for fid in fam:
-        peak[int(records[fid][0]["grid_y"])] += 1
-        for ex in records[fid]:
-            allrows[int(ex["grid_y"])] += 1
-            n_tok += 1
-    return ({r: peak[r] / len(fam) for r in peak},
-            {r: allrows[r] / n_tok for r in allrows})
-
-
 def select_grade_rows(root: Path) -> list[tuple[int, list[tuple[int, dict]]]]:
-    """Per-grade exemplar panels under the rule documented at JOINT_ROW.
-
-    Returns [(grade, [(latent_id, example), ...]), ...] for KL0-KL4.
-    """
+    """[(grade, [(latent, example), ...]), ...] for KL0 to KL4."""
     pool = family_token_pool(root)
     rows = []
     for grade in range(5):
@@ -237,7 +160,7 @@ def select_grade_rows(root: Path) -> list[tuple[int, list[tuple[int, dict]]]]:
 
 
 def local_image_path(root: Path, cached_path: str) -> Path:
-    """Remap the cache's absolute (remote) image path onto this checkout."""
+    """The exemplar file stores the path on the machine that wrote it."""
     marker = "kneeKL224_jsn_crop/"
     if marker not in cached_path:
         raise SystemExit(f"unrecognized exemplar image path: {cached_path}")
@@ -255,21 +178,10 @@ def token_box(ex: dict) -> tuple[float, float, float]:
     return x0, y0, side
 
 
-# --------------------------------------------------------------------------
-# Figure 1: exemplars
-# --------------------------------------------------------------------------
-
-
 def render_exemplars(root: Path, out_dir: Path) -> Path:
     order, energy = family_energy_order(root)
     rows = select_grade_rows(root)
-    peak_share, token_share = family_row_stats(root)
 
-    print(f"  family row shares (row {JOINT_ROW} = joint line): "
-          f"peak token {100 * peak_share[JOINT_ROW]:.0f}% of {len(order)} latents; "
-          f"all top-k tokens {100 * token_share[JOINT_ROW]:.0f}% in row "
-          f"{JOINT_ROW}, {100 * sum(token_share[r] for r in (JOINT_ROW - 1, JOINT_ROW, JOINT_ROW + 1)):.0f}% "
-          f"within one row of it")
     for grade, panels in rows:
         assert all(int(ex["kl_label"]) == grade for _, ex in panels)
         assert all(int(ex["grid_y"]) == JOINT_ROW for _, ex in panels)
@@ -280,19 +192,9 @@ def render_exemplars(root: Path, out_dir: Path) -> Path:
         print(
             f"  KL{grade}: latents "
             f"{[f'{fid} (rank {order.index(fid) + 1}/{len(order)})' for fid, _ in panels]}, "
-            f"knees {[str(ex['image_id']) for _, ex in panels]}, "
             f"act={[round(float(ex['activation_value']), 1) for _, ex in panels]}, "
             f"cols={[int(ex['grid_x']) for _, ex in panels]}, split={splits}"
         )
-
-    print(f"  token patch {IMAGE_PX / GRID_W * PATCH_SCALE:.0f} px, inset covers "
-          f"{IMAGE_PX / GRID_W * PATCH_SCALE * INSET_SCALE:.0f} px at "
-          f"{INSET_FRAC * IMAGE_PX / (IMAGE_PX / GRID_W * PATCH_SCALE * INSET_SCALE):.2f}x "
-          f"the panel scale")
-
-    covered = sorted(grade for grade, _ in rows)
-    if covered != list(range(5)):
-        raise SystemExit(f"rows must cover KL0-KL4 exactly once, got {covered}")
 
     ncol = N_EXEMPLAR_PANELS
     nrow = len(rows)
@@ -308,12 +210,6 @@ def render_exemplars(root: Path, out_dir: Path) -> Path:
             ax.imshow(img, cmap="gray", extent=(0, IMAGE_PX, IMAGE_PX, 0))
             x0, y0, side = token_box(ex)
 
-            # One geometry, two rectangles: the token patch is drawn on the
-            # radiograph and drawn again inside the inset. The inset displays
-            # the SAME array restricted to a wider neighbourhood of that patch,
-            # at a larger on-page size than the region it covers -- so it is a
-            # magnification of the boxed region (see zoom factor printed
-            # below), not a same-scale crop, and the box cannot drift from it.
             def token_patch():
                 return Rectangle(
                     (x0, y0), side, side, facecolor=C_FAMILY, alpha=0.30,
@@ -336,8 +232,6 @@ def render_exemplars(root: Path, out_dir: Path) -> Path:
             inset.set_xticks([])
             inset.set_yticks([])
             for spine in inset.spines.values():
-                # The publication rcParams hide the top/right spines; the inset
-                # needs all four to read as a framed magnification.
                 spine.set_visible(True)
                 spine.set_edgecolor(C_FAMILY)
                 spine.set_linewidth(0.9)
@@ -348,8 +242,7 @@ def render_exemplars(root: Path, out_dir: Path) -> Path:
             ax.set_yticks([])
             for spine in ax.spines.values():
                 spine.set_visible(False)
-            # The figure is printed at single-column width (about half its
-            # drawn size), so labels are set large enough to stay legible.
+            # Large labels: the figure is printed at about half this size.
             ax.set_title(
                 f"Latent {fid}\nActivation {float(ex['activation_value']):.1f}",
                 fontsize=12.5, pad=3.0, linespacing=1.15,
@@ -367,11 +260,6 @@ def render_exemplars(root: Path, out_dir: Path) -> Path:
     fig.savefig(path)
     plt.close(fig)
     return path
-
-
-# --------------------------------------------------------------------------
-# Figure 4: grade-transition matrix
-# --------------------------------------------------------------------------
 
 
 def render_transition_matrix(root: Path, out_dir: Path) -> Path:
@@ -409,8 +297,6 @@ def render_transition_matrix(root: Path, out_dir: Path) -> Path:
     ax.imshow(row_frac, cmap=cmap, vmin=0, vmax=1)
     for i in range(k):
         for j in range(k):
-            # Every cell is annotated, zeros included, so absent transitions
-            # are visibly absent rather than ambiguous.
             if T[i, j] == 0:
                 color, weight = "#9e9e9e", "normal"
             else:
@@ -432,10 +318,6 @@ def render_transition_matrix(root: Path, out_dir: Path) -> Path:
     plt.close(fig)
     return path
 
-
-# --------------------------------------------------------------------------
-# Entry point
-# --------------------------------------------------------------------------
 
 BUILDERS = {
     "exemplars": render_exemplars,

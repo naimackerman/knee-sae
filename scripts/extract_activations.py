@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Extract frozen ConvNeXt hook activations from the trained Path B checkpoint."""
+"""Cache the activations of the trained grader for every token of a split."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ from knee_sae.activations import HDF5ActivationWriter
 from knee_sae.config import expand_path, load_config
 from knee_sae.device import clear_memory, resolve_device
 from knee_sae.hooks import resolve_hook_modules, specs_from_config
-from knee_sae.patella_bridge import build_image_dataset, load_hybrid_model
+from knee_sae.patella_bridge import build_image_dataset, load_grader
 
 
 def parse_args() -> argparse.Namespace:
@@ -27,7 +27,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--split", default=None, help="Dataset split to extract; defaults to config.extraction.split.")
     parser.add_argument("--output", default=None, help="Output HDF5 path.")
     parser.add_argument("--max-images", type=int, default=None, help="Optional smoke-test cap.")
-    parser.add_argument("--hooks", nargs="*", default=None, help="Hook names to extract, e.g. stage3 stage4.")
+    parser.add_argument("--hooks", nargs="*", default=None, help="Hook names to extract, e.g. stage4.")
     parser.add_argument("--eval-clip-limit", type=float, default=None,
                         help="Fixed CLAHE clip limit for evaluation images (default: 2.0, the midpoint of the training range).")
     parser.add_argument("overrides", nargs="*", help="OmegaConf dotlist overrides, e.g. device=cuda.")
@@ -61,7 +61,7 @@ def main() -> None:
     max_images = args.max_images if args.max_images is not None else cfg.extraction.get("max_images")
     device = resolve_device(str(cfg.device))
 
-    model, checkpoint, model_cfg, _ = load_hybrid_model(patella_root, checkpoint_path, device)
+    model, checkpoint = load_grader(patella_root, checkpoint_path, device)
     dataset = build_image_dataset(
         patella_root=patella_root,
         checkpoint=checkpoint,
@@ -127,7 +127,7 @@ def main() -> None:
             handle.remove()
 
     print(
-        f"Done. split={split} images={labels_seen} backbone={model_cfg.backbone} "
+        f"Done. split={split} images={labels_seen} "
         f"checkpoint={checkpoint_path} output={output_path}"
     )
 

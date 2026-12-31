@@ -1,33 +1,9 @@
 #!/usr/bin/env python3
-"""Test whether the joint-space causal result survives SAE retraining.
+"""Transfer the clinician family to retrained SAEs by decoder cosine similarity.
 
-This is the paper's most consequential open threat. All headline numbers come
-from one Top-K SAE at one seed, and Top-K dictionaries are reported to be more
-seed-dependent than L1 ReLU ones (Paulo & Belrose, arXiv:2501.16615), with as
-little as 30% cross-seed feature overlap. If the family reshuffles or its effect
-vanishes under retraining, the causal claim must be downgraded.
-
-Because latent indices are meaningless across dictionaries, the clinician labels
-cannot be transferred by index. We match the family geometrically instead: each
-seed-0 joint-space latent is a decoder column (a direction in the 768-d Stage-4
-activation space), and we find, in the new dictionary, the latent whose decoder
-column is most aligned with it. That yields both
-
-  (a) a *stability* measure -- the distribution of best-match cosine
-      similarities, i.e. how much of the family actually re-emerges; and
-  (b) a *transferred family* on which to re-run the necessity ablation.
-
-Per seed the pipeline is: train SAE (same hyperparameters, different seed) on
-the cached train activations -> compute latent energy stats -> match the family
--> zero-ablate it on the test split -> run energy-matched random controls.
-
-Usage
------
-python scripts/run_seed_replication.py --seeds 1,2,3 \
-    --train-acts outputs/research_runs/cuda_stage4_cached_new/activations/train_convnext_hooks.h5 \
-    --ref-sae outputs/research_runs/cuda_stage4_cached_new/sae_runs/stage4_x8/best.pt \
-    --feature-groups results/feature_groups.json \
-    --out-root outputs/seed_replication
+For each seed: train the SAE if its file is missing, find the new latent whose decoder
+column is closest to each family latent, zero-ablate the matched set on the test split,
+and compare it with energy-matched random sets.
 """
 
 from __future__ import annotations
@@ -42,6 +18,7 @@ from pathlib import Path
 
 os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
 
+import h5py
 import numpy as np
 import torch
 
@@ -53,7 +30,7 @@ from knee_sae import causal_validation as cval
 from knee_sae.config import expand_path, load_config
 from knee_sae.device import resolve_device
 from knee_sae.hooks import resolve_hook_modules, specs_from_config
-from knee_sae.patella_bridge import load_hybrid_model
+from knee_sae.patella_bridge import load_grader
 from knee_sae.sae import load_sae
 from scripts.evaluate_feature_ablation import build_criterion, build_loader, evaluate
 
@@ -84,7 +61,7 @@ def train_seed_sae(seed: int, out_dir: Path, args, device_str: str) -> Path:
     best, latest = run_dir / "best.pt", run_dir / "latest.pt"
 
     def resolve() -> Path:
-        # best.pt is only written on a logging step; short runs leave only latest.pt.
+        # Runs shorter than one logging interval leave only latest.pt.
         if best.exists():
             return best
         if latest.exists():
@@ -103,7 +80,6 @@ def train_seed_sae(seed: int, out_dir: Path, args, device_str: str) -> Path:
         f"seed={seed}",
         f"device={device_str}",
         f"output_dir={out_dir}",
-        # Reference hyperparameters (from the seed-0 checkpoint config).
         "sae.expansion_factor=8", "sae.top_k=64", "sae.l1_coefficient=0.0",
         "sae.learning_rate=3.0e-4", "sae.weight_decay=0.0",
         f"sae.batch_size={args.batch_size}", "sae.grad_accum_steps=1",
@@ -123,17 +99,12 @@ def train_seed_sae(seed: int, out_dir: Path, args, device_str: str) -> Path:
 
 
 def match_family(ref_sae, new_sae, family_ids: list[int]) -> dict:
-    """Match seed-0 family latents into a new dictionary by decoder direction.
-
-    Decoder columns are unit-norm (the SAE normalises them), so cosine
-    similarity is just the dot product. For each reference family latent we take
-    the best-matching new latent; ``matched_ids`` is the de-duplicated set.
-    """
-    Wr = ref_sae.decoder.weight.detach().cpu().numpy()   # [768, L_ref]
-    Wn = new_sae.decoder.weight.detach().cpu().numpy()   # [768, L_new]
+    """Closest new latent of each family latent. ``matched_ids`` has the duplicates removed."""
+    Wr = ref_sae.decoder.weight.detach().cpu().numpy()
+    Wn = new_sae.decoder.weight.detach().cpu().numpy()
     Wr = Wr / np.maximum(np.linalg.norm(Wr, axis=0, keepdims=True), 1e-8)
     Wn = Wn / np.maximum(np.linalg.norm(Wn, axis=0, keepdims=True), 1e-8)
-    S = Wr[:, family_ids].T @ Wn                          # [n_family, L_new]
+    S = Wr[:, family_ids].T @ Wn
     best = S.argmax(1)
     sims = S.max(1)
     matched = sorted(set(int(b) for b in best))
@@ -165,18 +136,17 @@ def main() -> None:
     ref_sae, _ = load_sae(expand_path(args.ref_sae), device)
     print(f"reference family: {len(family_ids)} latents; device={device_str}")
 
-    # Model + loader are loaded once and reused across every seed.
-    model, checkpoint, model_cfg, _ = load_hybrid_model(
+    model, checkpoint = load_grader(
         expand_path(cfg.patella_root), expand_path(cfg.checkpoint_path), device)
     criterion = build_criterion(expand_path(cfg.patella_root), checkpoint, device)
-    loader, uses_external = build_loader(cfg, checkpoint, model_cfg, args.split, args.max_images, device)
+    loader = build_loader(cfg, checkpoint, args.split, args.max_images, device)
     hook_specs = specs_from_config(cfg.hooks)
     _, module = resolve_hook_modules(model.image_encoder, {args.stage: hook_specs[args.stage]})[args.stage]
 
     def eval_with(sae, selected=None) -> dict:
         hook = cval.sae_hook(sae) if selected is None else cval.sae_hook(sae, "zero", selected)
         with cval.hooked(module, hook):
-            return evaluate(model, loader, criterion, device, uses_external)
+            return evaluate(model, loader, criterion, device)
 
     results = {"meta": {"seeds": seeds, "reference_sae": args.ref_sae,
                         "family_size": len(family_ids), "split": args.split,
@@ -201,9 +171,6 @@ def main() -> None:
         d = nec["qwk"] - qb
         print(f"  baseline QWK={qb:.4f}  ablated={nec['qwk']:.4f}  dQWK={d:+.4f}")
 
-        # Energy stats for this dictionary, computed from the cached activations
-        # via the SAE encoder, so controls are matched in the new basis.
-        import h5py
         with h5py.File(args.train_acts, "r") as f:
             acts = f[f"{args.stage}/activations"]
             n = acts.shape[0]

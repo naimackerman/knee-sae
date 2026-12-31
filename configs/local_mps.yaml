@@ -1,9 +1,4 @@
-# Local/default Knee-SAE run config.
-#
-# This defaults to the bundled Knee-xRAI fork at ./kneexrai-fork, using the
-# retrained image-only ConvNeXt-Tiny Path B checkpoint and JSN-cropped KL data.
-#
-# Configure these paths with environment variables instead of editing the file:
+# Default settings of all scripts. Set the paths with environment variables:
 #   export KNEE_SAE_PATELLA_ROOT=/path/to/kneexrai-fork
 #   export KNEE_SAE_CHECKPOINT=/path/to/kneexrai-fork/checkpoints/kl_sae_image/image-epoch=042-val_qwk=0.8339.ckpt
 #   export KNEE_SAE_DATA_ROOT=/path/to/kneexrai-fork/KneeXrayData/ClsKLData/kneeKL224_jsn_crop
@@ -15,20 +10,16 @@ device: auto
 patella_root: ${oc.env:KNEE_SAE_PATELLA_ROOT,"./kneexrai-fork"}
 checkpoint_path: ${oc.env:KNEE_SAE_CHECKPOINT,"./kneexrai-fork/checkpoints/kl_sae_image/image-epoch=042-val_qwk=0.8339.ckpt"}
 data_root: ${oc.env:KNEE_SAE_DATA_ROOT,"./kneexrai-fork/KneeXrayData/ClsKLData/kneeKL224_jsn_crop"}
-feature_dir: null
 output_dir: ${oc.env:KNEE_SAE_OUTPUT_DIR,"./outputs"}
 
 hooks:
-  stage3:
-    stage: 3
-    block: -1
   stage4:
     stage: 4
     block: -1
 
 extraction:
   split: train
-  hooks: [stage3, stage4]
+  hooks: [stage4]
   batch_size: 4
   num_workers: 0
   storage_dtype: float16

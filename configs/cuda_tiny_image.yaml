@@ -1,4 +1,4 @@
-# CUDA profile for the retrained image-only ConvNeXt-Tiny Path B checkpoint.
+# CUDA profile, used to train the original SAE.
 # The settings saved in the original SAE (seed 0) match this profile with these overrides:
 #   sae.hook_name=stage4 sae.batch_size=16384 sae.grad_accum_steps=1 sae.num_workers=0
 #
@@ -14,7 +14,6 @@ device: cuda
 patella_root: ${oc.env:KNEE_SAE_PATELLA_ROOT,"./kneexrai-fork"}
 checkpoint_path: ${oc.env:KNEE_SAE_CHECKPOINT,"./kneexrai-fork/checkpoints/kl_sae_image/image-epoch=042-val_qwk=0.8339.ckpt"}
 data_root: ${oc.env:KNEE_SAE_DATA_ROOT,"./kneexrai-fork/KneeXrayData/ClsKLData/kneeKL224_jsn_crop"}
-feature_dir: null
 output_dir: ${oc.env:KNEE_SAE_OUTPUT_DIR,"./outputs"}
 
 hooks:

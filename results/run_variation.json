@@ -1,0 +1,7 @@
+{
+  "description": "Change in QWK when the same latent set of the seed-2 SAE is ablated in two separate runs. Used only to measure the variation between runs.",
+  "delta_qwk": [
+    -0.02461517978730121,
+    -0.016836030243325695
+  ]
+}

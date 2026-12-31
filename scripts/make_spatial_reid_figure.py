@@ -1,29 +1,9 @@
 #!/usr/bin/env python3
-"""Label-free spatial re-identification of the joint-space feature family.
+"""Score how centrally each latent fires, and compare the clinician family with the rest.
 
-Using ONLY the cached top-16 exemplar token positions (no forward pass, no
-clinician labels), score every live SAE latent by the fraction of its
-activation weight that lands in the central rows of the 7x7 Stage-4 grid --
-where a centred JSN-cropped knee places the tibiofemoral joint line. Then ask
-whether that purely spatial score separates the 102 clinician-labelled
-joint-space latents from the rest.
-
-This is a *control* analysis: it demonstrates that the joint-space family is
-recoverable from spatial firing structure alone, so the family is not an
-artefact of the clinician labelling step.
-
-Inputs (all under outputs/, git-ignored -- see docs/REPRODUCIBILITY.md for how
-to regenerate them):
-  outputs/research_runs/cuda_stage4_cached_new/exemplars/stage4_all_features_topk16.jsonl
-  results/feature_groups.json
-  results/latent_stats.npz
-
-Output:
-  <--out> figure (PNG) + sibling .json with the summary statistics.
-
-Usage:
-  python scripts/make_spatial_reid_figure.py
-  python scripts/make_spatial_reid_figure.py --out paper/figures/fig_spatial_reid.png
+The score is the share of the activation of a latent's 16 strongest tokens that lies on
+the central rows of the 7x7 stage-4 grid. Writes a figure and, next to it, a JSON file
+with the AUROC of the score.
 """
 import argparse
 import json
@@ -35,9 +15,8 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
-# Repo root = parent of scripts/ -- portable to a fresh clone.
 REPO = Path(__file__).resolve().parent.parent
-G = 7  # Stage-4 spatial grid is 7x7 tokens
+G = 7
 
 
 def main():
@@ -45,7 +24,7 @@ def main():
     ap.add_argument("--out", type=Path, default=REPO / "outputs" / "fig_spatial_reid.png",
                     help="output PNG path (a sibling .json of stats is written next to it)")
     ap.add_argument("--exemplars", type=Path,
-                    default=REPO / "outputs/research_runs/cuda_stage4_cached_new/exemplars/stage4_all_features_topk16.jsonl")
+                    default=REPO / "outputs/exemplars/stage4_top16.jsonl")
     ap.add_argument("--feature-groups", type=Path,
                     default=REPO / "results/feature_groups.json")
     ap.add_argument("--energy", type=Path,
@@ -65,8 +44,8 @@ def main():
     live = set(np.load(args.energy)["mean_mag_all"].nonzero()[0].tolist())
 
     central = {}
-    rowmap = {}  # per-latent 7x7 activation footprint, for the mean heatmaps
-    family_rows = []  # token rows of the family's exemplars, for the Fig. 2 caption
+    rowmap = {}
+    family_rows = []
     with open(args.exemplars) as fh:
         for line in fh:
             d = json.loads(line)
@@ -82,15 +61,10 @@ def main():
             rws = np.array(rws); cols = np.array(cols)
             if fid in js:
                 family_rows.extend(rws.tolist())
-            # Normalise WITHOUT an additive epsilon. `wts/(wts.sum()+eps)` leaks
-            # activation magnitude into the score: when every exemplar is central
-            # the fraction becomes 1-eps/sum, i.e. a monotone function of raw
-            # activation. That silently ranks latents by energy rather than
-            # geometry -- exactly the confound the matched controls exist to
-            # exclude. Latents with zero weight are skipped above instead.
             wts = np.array(wts)
             if wts.sum() <= 0:
                 continue
+            # No epsilon in the denominator: it would rank fully central latents by energy.
             wts = wts / wts.sum()
             central[fid] = float(wts[(rws >= 2) & (rws <= 4)].sum())
             Hm = np.zeros((G, G))
@@ -102,12 +76,9 @@ def main():
     cw = np.array([central[i] for i in allf])
     isjs = np.array([i in js for i in allf])
 
-    # Rank-sum AUROC with average ranks for ties. Rounding removes floating-point
-    # noise, which would otherwise order the many latents tied at 1.0.
+    # Rounding keeps the many latents at 1.0 tied, so they get average ranks.
     ranks = rankdata(np.round(cw, 12))
     auc = (ranks[isjs].mean() - (isjs.sum() + 1) / 2) / (~isjs).sum()
-    # About half of all latents tie at 1.0, so a top-102 overlap would depend on
-    # tie-breaking. Only the full-distribution statistics are reported.
 
     thr = np.unique(np.round(cw, 12))[::-1]
     P = int(isjs.sum()); Nn = int((~isjs).sum())
@@ -131,7 +102,6 @@ def main():
     out_json.write_text(json.dumps(stats, indent=2) + "\n")
     print("STATS", json.dumps(stats))
 
-    # ---------------- figure -------------------------------------------------
     BASE, SUB, TICK = 9, 8, 7
     plt.rcParams.update({"font.size": BASE, "axes.titlesize": BASE, "axes.labelsize": BASE,
                          "xtick.labelsize": TICK, "ytick.labelsize": TICK, "legend.fontsize": SUB,
