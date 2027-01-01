@@ -302,7 +302,11 @@ def render_transition_matrix(root: Path, out_dir: Path) -> list[Path]:
     cmap = LinearSegmentedColormap.from_list("family_reds", ["#ffffff", C_FAMILY])
 
     fig, ax = plt.subplots(figsize=(3.45, 3.05))
-    ax.imshow(row_frac, cmap=cmap, vmin=0, vmax=1)
+    image = ax.imshow(100 * row_frac, cmap=cmap, vmin=0, vmax=100)
+    bar = fig.colorbar(image, cax=ax.inset_axes([1.05, 0, 0.05, 1]),
+                       ticks=range(0, 101, 25))
+    bar.set_label("share of baseline grade (%)")
+    bar.outline.set_linewidth(0.6)
     for i in range(k):
         for j in range(k):
             if T[i, j] == 0:
@@ -312,9 +316,6 @@ def render_transition_matrix(root: Path, out_dir: Path) -> list[Path]:
                 weight = "bold" if i != j else "normal"
             ax.text(j, i, f"{T[i, j]}", ha="center", va="center",
                     fontsize=7.6, color=color, fontweight=weight)
-    for i in range(k):
-        ax.add_patch(Rectangle((i - 0.5, i - 0.5), 1, 1, fill=False,
-                               edgecolor="#333333", linewidth=0.8, ls=":"))
     ax.set_xticks(range(k), [f"KL{i}" for i in range(k)])
     ax.set_yticks(range(k), [f"KL{i}" for i in range(k)])
     ax.set_xlabel("predicted grade after ablation")
