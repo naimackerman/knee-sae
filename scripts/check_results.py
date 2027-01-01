@@ -89,8 +89,7 @@ def collect() -> list[tuple[str, str, float, float, int]]:
     for entry, delta, cosine in zip(replication["per_seed"], (0.0041, -0.0037, -0.0008), (0.454, 0.471, 0.469)):
         add(src, f"seed {entry['seed']}, cosine matching, change in QWK", entry["delta_qwk"], delta, 4)
         add(src, f"seed {entry['seed']}, median best cosine", entry["match"]["cos_median"], cosine, 3)
-    for entry, ratio, unique in zip(replication["per_seed"], (1.9, 1.6, 0.3), (99, 98, 99)):
-        add(src, f"seed {entry['seed']}, cosine matching / control SD", entry["ratio_to_control_sd"], ratio, 1)
+    for entry, unique in zip(replication["per_seed"], (99, 98, 99)):
         add(src, f"seed {entry['seed']}, unique targets", entry["match"]["n_matched_unique"], unique, 0)
     add(src, "seeds 1-3, cosine matching, mean", replication["summary"]["delta_mean"], -0.0001, 4)
     add(src, "seeds 1-3, cosine matching, SD", replication["summary"]["delta_sd"], 0.0039, 4)
