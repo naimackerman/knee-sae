@@ -54,7 +54,7 @@ git clone https://github.com/naimackerman/knee-sae.git && cd knee-sae
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
 
-make verify   # check every number in the paper against the stored results (1 min)
+make verify   # check every reported result against the stored results (1 min)
 make demo     # try the method on synthetic data (10 s)
 ```
 
@@ -91,7 +91,7 @@ and known issues. [docs/DATA.md](docs/DATA.md) covers the data and models.
 src/knee_sae/     SAE, interventions, matching rules, metrics
 scripts/          one script per experiment
 configs/          training and run settings
-results/          stored results behind every number in the paper
+results/          stored values behind every result in the paper
 data/             crop positions (no images or patient identifiers)
 docs/             data, reproducibility and annotation guides
 kneexrai-fork/    grading model, from Knee-xRAI

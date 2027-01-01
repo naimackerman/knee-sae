@@ -35,7 +35,7 @@ original SAE are inactive on the training images.
 
 ## Commands and run times
 
-`make verify` prints every number in the paper, the stored value, its file, and the
+`make verify` prints every reported result, the stored value, its file, and the
 command that reruns the experiment. It does not run the models. `make experiments`
 runs the commands below in order, in about 50 minutes on an Apple M4, plus 1 hour for
 each SAE that has to be trained.

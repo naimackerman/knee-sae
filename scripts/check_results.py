@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare every number reported in the paper with the stored result files.
+"""Compare every result reported in the paper with the stored result files.
 
 Needs only the files in results/ (no GPU, model or images). Exits with status 1
 if a stored result does not round to the reported value.
