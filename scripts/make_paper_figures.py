@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Draw Fig. 2 (exemplars) and Fig. 3 (grade transitions) from the result files.
 
+Each figure is saved as PNG and PDF.
+
     python scripts/make_paper_figures.py --only transition
 """
 
@@ -56,6 +58,7 @@ def apply_style() -> None:
             "savefig.dpi": 400,
             "savefig.bbox": "tight",
             "savefig.pad_inches": 0.02,
+            "pdf.fonttype": 42,  # IEEE rejects Type 3 fonts
             "font.family": "sans-serif",
             "font.sans-serif": ["Helvetica", "Arial", "DejaVu Sans"],
             "font.size": 8,
@@ -78,6 +81,14 @@ def apply_style() -> None:
             "legend.frameon": False,
         }
     )
+
+
+def save_figure(fig: plt.Figure, out_dir: Path, name: str) -> list[Path]:
+    png, pdf = out_dir / f"{name}.png", out_dir / f"{name}.pdf"
+    fig.savefig(png)
+    fig.savefig(pdf, metadata={"CreationDate": None})
+    plt.close(fig)
+    return [png, pdf]
 
 
 def load_json(root: Path, rel: str) -> dict:
@@ -178,7 +189,7 @@ def token_box(ex: dict) -> tuple[float, float, float]:
     return x0, y0, side
 
 
-def render_exemplars(root: Path, out_dir: Path) -> Path:
+def render_exemplars(root: Path, out_dir: Path) -> list[Path]:
     order, energy = family_energy_order(root)
     rows = select_grade_rows(root)
 
@@ -256,13 +267,10 @@ def render_exemplars(root: Path, out_dir: Path) -> Path:
                 )
 
     fig.subplots_adjust(wspace=0.06, hspace=0.42)
-    path = out_dir / "fig_exemplars.png"
-    fig.savefig(path)
-    plt.close(fig)
-    return path
+    return save_figure(fig, out_dir, "fig_exemplars")
 
 
-def render_transition_matrix(root: Path, out_dir: Path) -> Path:
+def render_transition_matrix(root: Path, out_dir: Path) -> list[Path]:
     cv = load_json(root, CAUSAL_TEST)
     base = np.asarray(cv["baseline"]["per_example"]["predictions"], dtype=int)
     abl = np.asarray(cv["necessity"]["metrics"]["per_example"]["predictions"],
@@ -313,10 +321,7 @@ def render_transition_matrix(root: Path, out_dir: Path) -> Path:
     ax.set_ylabel("predicted grade at baseline")
     ax.spines["top"].set_visible(True)
     ax.spines["right"].set_visible(True)
-    path = out_dir / "fig_transition_matrix.png"
-    fig.savefig(path)
-    plt.close(fig)
-    return path
+    return save_figure(fig, out_dir, "fig_transition_matrix")
 
 
 BUILDERS = {
@@ -343,9 +348,10 @@ def main(argv: list[str] | None = None) -> int:
     written = []
     for name in args.only:
         print(f"[{name}]")
-        written.append(BUILDERS[name](root, out_dir))
-        print(f"  -> {written[-1].relative_to(root) if root in written[-1].parents else written[-1]}")
-    print(f"\n{len(written)} figure(s) written to {out_dir}")
+        for path in BUILDERS[name](root, out_dir):
+            written.append(path)
+            print(f"  -> {path.relative_to(root) if root in path.parents else path}")
+    print(f"\n{len(written)} file(s) written to {out_dir}")
     return 0
 
 
